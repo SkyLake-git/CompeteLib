@@ -164,12 +164,18 @@ namespace debug_detail {
     }
 }
 #endif
-#define dbg(...) \
-    if constexpr(!IS_ONLINE_JUDGE) (::debug_detail::print(#__VA_ARGS__, __FILE__, __LINE__, __VA_ARGS__), (__VA_ARGS__))
-#define dbgarr(array, size) if constexpr (!IS_ONLINE_JUDGE) (::debug_detail::print_array(#array, __FILE__, __LINE__, array, size), (array))
 
+#ifdef ONLINE_JUDGE
+#define dbg(...) \
+    if constexpr(!IS_ONLINE_JUDGE) ::debug_detail::print(#__VA_ARGS__, __FILE__, __LINE__, __VA_ARGS__)
+#define dbgarr(array, size) if constexpr(!IS_ONLINE_JUDGE) ::debug_detail::print_array(#array, __FILE__, __LINE__, array, size)
 #define printf(...) if constexpr(!IS_ONLINE_JUDGE) std::fprintf(stderr, __VA_ARGS__)
 
+#else
+#define dbg(...) ::debug_detail::print(#__VA_ARGS__, __FILE__, __LINE__, __VA_ARGS__)
+#define dbgarr(array, size) ::debug_detail::print_array(#array, __FILE__, __LINE__, array, size)
+#define printf(...) std::fprintf(stderr, __VA_ARGS__)
+#endif
 #ifdef ONLINE_JUDGE
 constexpr bool IS_ONLINE_JUDGE = true;
 #else

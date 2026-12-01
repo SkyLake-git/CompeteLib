@@ -1,4 +1,3 @@
-#pragma GCC diagnostic ignored "-Wunused-parameter"
 // -- Library for normal contest
 // Repository: https://github.com/SkyLake-git/CompeteLib
 // Using local program (https://github.com/SkyLake-git/cp-tools) to expand include files

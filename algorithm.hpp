@@ -33,6 +33,8 @@ void sliding_window(T n, Validator &&is_ok, Applier &&apply) {
 
 /**
  * 汎用尺取り法 + 区間和管理 O(n)
+ * (r - l + 1) で範囲内の要素数
+ *
  * @param n
  * @param is_ok is_ok(l, r): r を追加しても条件を満たすかどうか
  * @param apply apply(l, r): 区間 l, r を答えに反映させる
