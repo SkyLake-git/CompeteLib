@@ -103,3 +103,66 @@ void bisect(T &ok, T &ng, Validator &&is_ok) {
         }
     }
 }
+
+/**
+ * オイラーツアー: O(n)
+ *
+ * @param root 探索を開始する頂点
+ * @param explore explore(u) -> v[T]: その頂点に繋がっている頂点を全て返す
+ * @param apply_pre apply_pre(u): 行きがけを記録する
+ * @param apply_post apply_post(u): 帰りがけを記録する
+ */
+template<Arithmetic T, Callable<T> Explorer, Callable<T> PreApplier, Callable<T> PostApplier>
+    requires Iterable<std::remove_cvref_t<std::invoke_result_t<Explorer, T>>, T>
+void euler_tour(T root, Explorer &&explore, PreApplier &&apply_pre, PostApplier &&apply_post) {
+    auto dfs = [&](this auto &&self, T s, T p) -> void {
+        apply_pre(s);
+        for (T next: explore(s)) {
+            if (next == p) {
+                continue;
+            }
+
+            self(next, s);
+        }
+        apply_post(s);
+    };
+
+    dfs(root, root);
+}
+
+/**
+ * 頂点ごとの入出時刻を記録するオイラーツアー: O(n)
+ *
+ * @param n 頂点の数
+ * @param root 探索を開始する頂点
+ * @param explore explore(u) -> v[T]: その頂点に繋がっている頂点を全て返す
+ * @param apply_pre apply_pre(u): 行きがけを記録する
+ * @param apply_post apply_post(u): 帰りがけを記録する
+ * @param in 頂点 u について、入った時刻
+ * @param out 頂点 u について、抜けた時刻
+ */
+template<Arithmetic T, Callable<T> Explorer, Callable<T> PreApplier, Callable<T> PostApplier>
+    requires Iterable<std::remove_cvref_t<std::invoke_result_t<Explorer, T>>, T>
+void euler_tour(T n, T root, Explorer &&explore, PreApplier &&apply_pre, PostApplier &&apply_post, std::vector<T> &in, std::vector<T> &out) {
+    int time = 0;
+
+    // fixme: resize?
+    assert(std::cmp_greater_equal(in.size(), n));
+    assert(std::cmp_greater_equal(out.size(), n));
+    auto dfs = [&](this auto &&self, T s, T p) -> void {
+        in[s] = time++;
+        apply_pre(s);
+        for (T next: explore(s)) {
+            if (next == p) {
+                continue;
+            }
+
+            self(next, s);
+        }
+
+        out[s] = time;
+        apply_post(s);
+    };
+
+    dfs(root, root);
+}

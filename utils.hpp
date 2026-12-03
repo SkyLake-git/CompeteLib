@@ -10,6 +10,12 @@
 #define cast(obj, t) static_cast<t>(obj)
 #define cint(obj) static_cast<int>(obj)
 #define cll(obj) static_cast<ll>(obj)
+#define vin(var, vtype, size) vector<vtype> var(size);\
+    for(int vi = 0; vi < size; ++vi){\
+        cin >> var[vi];\
+    }
+
+#define noop [](auto &&...){}
 
 constexpr int INF_INT = 0x3f3f3f3f;
 constexpr long long INF_LL = 0x3f3f3f3f3f3f3f3f;
