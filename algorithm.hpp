@@ -2,11 +2,12 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
 
-#include "typings.hpp"
+#include "./typings.hpp"
 
 /**
  * 汎用尺取り法 O(n)
@@ -44,7 +45,6 @@ void sliding_window(T n, Validator &&is_ok, Applier &&apply) {
 template<Arithmetic T, Callable<T, T> Validator, Callable<T, T> Applier, Callable<T> Addition, Callable<T> Subtraction>
 void sliding_window(T n, Validator &&is_ok, Applier &&apply, Addition &&add_right, Subtraction &&sub_left) {
     T right = 0;
-
     for (T left = 0; left < n; ++left) {
         while (right < n && is_ok(left, right)) {
             add_right(right);
