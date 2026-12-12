@@ -5,6 +5,7 @@
 using ll = long long;
 using ull = unsigned long long;
 using ld = long double;
+#ifdef COMPETE_ATCODER
 using bigint = mpz_class;
 using bigfloat = mpf_class;
 using frac = mpq_class;
@@ -16,4 +17,5 @@ using ordered_set = __gnu_pbds::tree<
     __gnu_pbds::rb_tree_tag,
     __gnu_pbds::tree_order_statistics_node_update
 >;
+#endif
 using namespace std;

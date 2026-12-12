@@ -8,10 +8,12 @@ namespace initializer {
     static bool _untied_cin = std::cin.tie(nullptr);
 #endif
 
+#ifdef COMPETE_ATCODER
     static bool _gmp_precision = []() {
         mpf_set_default_prec(256);
         return true;
     }();
+#endif
 
     static bool _custom_cout = []() {
         std::cout << std::fixed << std::setprecision(15) << std::boolalpha;

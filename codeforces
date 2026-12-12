@@ -1,0 +1,15 @@
+// -- Library for normal contest
+// Repository: https://github.com/SkyLake-git/CompeteLib
+// Using local program (https://github.com/SkyLake-git/cp-tools) to expand include files
+// compete BEGIN_NO_NEW_LINES
+#define COMPETE_CODEFORCES
+#include "./typings.hpp"
+#include "./numerics.hpp"
+#include "./records.hpp"
+#include "./debug.hpp"
+#include "./utils.hpp"
+#include "./arrays.hpp"
+#include "./algorithm.hpp"
+
+#include "./initializer.hpp"
+#include "./usings.hpp"

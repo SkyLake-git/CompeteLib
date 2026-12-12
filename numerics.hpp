@@ -1,6 +1,6 @@
 #pragma once
 #include <cmath>
-#include "lib/typings"
+#include "./typings.hpp"
 
 template<Arithmetic T>
 T factorial(T a) {

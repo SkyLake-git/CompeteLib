@@ -17,7 +17,7 @@
 #include "./meta_heuristics.hpp"
 
 #include "./initializer.hpp"
-#include "./usings"
+#include "./usings.hpp"
 
 #ifndef ONLINE_JUDGE
 std::ofstream &getLocalOut() {

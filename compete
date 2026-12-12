@@ -2,6 +2,7 @@
 // Repository: https://github.com/SkyLake-git/CompeteLib
 // Using local program (https://github.com/SkyLake-git/cp-tools) to expand include files
 // compete BEGIN_NO_NEW_LINES
+#define COMPETE_ATCODER
 #include "./typings.hpp"
 #include "./numerics.hpp"
 #include "./records.hpp"
@@ -11,4 +12,4 @@
 #include "./algorithm.hpp"
 
 #include "./initializer.hpp"
-#include "./usings"
+#include "./usings.hpp"
