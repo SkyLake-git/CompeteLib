@@ -144,6 +144,7 @@ struct beam_search {
 protected:
     struct candidate {
         long long score{};
+        std::size_t order{};
         std::size_t state_index{};
         operation_type operation;
         std::optional<unsigned long long> hash;
@@ -163,27 +164,37 @@ public:
 
     bool step() {
         std::vector<candidate> next_beam;
+        std::size_t order = 0;
         for (int i = 0; i < static_cast<int>(beam.size()); ++i) {
             for (auto &&next_op: beam[i].expand()) {
                 const long long score = beam[i].calculate_next_score(next_op);
                 const std::optional<unsigned long long> hash = beam[i].next_hash(next_op);
-                next_beam.emplace_back(score, static_cast<std::size_t>(i), std::move(next_op), hash);
+                next_beam.emplace_back(score, order++, static_cast<std::size_t>(i), std::move(next_op), hash);
             }
         }
         if (next_beam.empty()) {
             return false;
         }
 
-        std::ranges::stable_sort(next_beam, [](const candidate &a, const candidate &b) {
-            return a.score > b.score;
-        });
+        const std::size_t total_candidates = next_beam.size();
+        auto candidate_less = [](const candidate &a, const candidate &b) {
+            if (a.score != b.score) {
+                return a.score < b.score;
+            }
+            return a.order > b.order;
+        };
+        std::make_heap(next_beam.begin(), next_beam.end(), candidate_less);
 
         std::vector<T> composited_beam;
+        if (beam_width > 0) {
+            composited_beam.reserve(static_cast<std::size_t>(beam_width));
+        }
         std::unordered_set<unsigned long long> seen;
-        for (const candidate &c: next_beam) {
-            if (static_cast<int>(composited_beam.size()) >= beam_width) {
-                break;
-            }
+        while (!next_beam.empty() && static_cast<int>(composited_beam.size()) < beam_width) {
+            std::pop_heap(next_beam.begin(), next_beam.end(), candidate_less);
+            candidate c = std::move(next_beam.back());
+            next_beam.pop_back();
+
             if (c.hash.has_value() && !seen.insert(*c.hash).second) {
                 continue;
             }
@@ -191,7 +202,6 @@ public:
             if (!new_state.next(c.operation)) {
                 continue;
             }
-            composited_beam.push_back(std::move(new_state));
             if (analytics_enabled) {
                 ++bs_analytics.accepted;
             }
@@ -204,7 +214,7 @@ public:
 
         if (analytics_enabled) {
             ++bs_analytics.iterations;
-            bs_analytics.discarded += static_cast<int>(next_beam.size()) - static_cast<int>(composited_beam.size());
+            bs_analytics.discarded += static_cast<int>(total_candidates) - static_cast<int>(composited_beam.size());
         }
 
         if (composited_beam.empty()) {

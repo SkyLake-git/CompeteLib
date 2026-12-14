@@ -1,5 +1,5 @@
 #pragma once
-#include <regex>
+#include <algorithm>
 #include <string>
 
 inline std::string base_convert(const std::string &str, const int n, const int m) {
@@ -10,13 +10,10 @@ inline std::string base_convert(const std::string &str, const int n, const int m
     std::string res;
     do {
         unsigned long long num = sum % m;
-        res = static_cast<char>(num + '0') + res;
+        res.push_back(static_cast<char>(num + '0'));
         sum /= m;
     } while (sum);
 
+    std::reverse(res.begin(), res.end());
     return res;
-}
-
-inline std::string simple_replace(const std::string &victim, const std::string &from, const std::string &to) {
-    return std::regex_replace(victim, std::regex(from), to);
 }

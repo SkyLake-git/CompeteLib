@@ -1,6 +1,7 @@
 #pragma once
-#include <vector>
 #include <algorithm>
+#include <cassert>
+#include <vector>
 
 #include "typings.hpp"
 
@@ -20,7 +21,7 @@ namespace graph {
 
     template<class T>
     struct cycle_detector {
-        std::vector<std::vector<edge<T>>> G;
+        const std::vector<std::vector<edge<T>>> *G = nullptr;
 
         std::vector<bool> seen, finished;
         std::vector<edge<T>> history;
@@ -29,16 +30,22 @@ namespace graph {
 
         explicit cycle_detector(const std::vector<std::vector<edge<T>>> &graph) { init(graph); }
 
+        explicit cycle_detector(const std::vector<std::vector<edge<T>>> &&) = delete;
+
         void init(const std::vector<std::vector<edge<T>>> &graph) {
-            G = graph;
-            seen.assign(G.size(), false);
-            finished.assign(G.size(), false);
+            G = &graph;
+            seen.assign(graph.size(), false);
+            finished.assign(graph.size(), false);
+            history.clear();
         }
 
+        void init(const std::vector<std::vector<edge<T>>> &&) = delete;
+
         int dfs(int v, const edge<T> &e, bool is_prohibit_reverse = true) {
+            assert(G != nullptr);
             seen[v] = true;
             history.push_back(e);
-            for (const edge<T> &e2: G[v]) {
+            for (const edge<T> &e2: (*G)[v]) {
                 if (is_prohibit_reverse && e2.to == e.from) continue;
 
                 if (finished[e2.to]) continue;
@@ -75,8 +82,9 @@ namespace graph {
          * @return std::vector<edge<T>>
          */
         std::vector<edge<T>> detect(bool is_prohibit_reverse) {
+            assert(G != nullptr);
             int pos = -1;
-            for (int v = 0; v < static_cast<int>(G.size()) && pos == -1; ++v) {
+            for (int v = 0; v < static_cast<int>(G->size()) && pos == -1; ++v) {
                 if (seen[v]) continue;
                 history.clear();
                 pos = this->dfs(v, edge<T>(), is_prohibit_reverse);
@@ -94,15 +102,19 @@ namespace graph::functional {
      *              空のグラフ、および各要素が有効な頂点番号を指さない入力は未定義です。
      */
     inline std::vector<int> detect_cycle(const std::vector<int> &graph) {
-        int v = 0;
-        for (int i = 0; i < static_cast<int>(graph.size()); ++i) v = graph[v];
+        int slow = graph[0];
+        int fast = graph[graph[0]];
+        while (slow != fast) {
+            slow = graph[slow];
+            fast = graph[graph[fast]];
+        }
 
         std::vector<int> res;
-        int start = v;
+        int start = slow;
         do {
-            res.push_back(v);
-            v = graph[v];
-        } while (v != start);
+            res.push_back(slow);
+            slow = graph[slow];
+        } while (slow != start);
         return res;
     }
 }
@@ -120,7 +132,7 @@ namespace graph::undirected {
      *
      * 親頂点への辺は頂点番号だけで除外するため、多重辺を含むグラフには対応していません。
      */
-    inline std::vector<edge<int>> detect_cycle(std::vector<std::vector<edge<int>>> &graph) {
+    inline std::vector<edge<int>> detect_cycle(const std::vector<std::vector<edge<int>>> &graph) {
         cycle_detector detector(graph);
         return detector.detect(true);
     }

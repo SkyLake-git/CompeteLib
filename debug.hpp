@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <iostream>
 #include <iterator>
-#include <sstream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -49,25 +49,20 @@ namespace debug_detail {
     template<typename T>
     void write(std::ostream &out, const T &value, int indent = 0);
 
-    inline std::string join(std::string_view separator, const std::vector<std::string> &values) {
-        std::string result;
-        for (const auto &value: values) {
-            if (!result.empty()) result += separator;
-            result += value;
+    inline void write_indent(std::ostream &out, int indent) {
+        for (int i = 0; i < indent; ++i) {
+            out.put(' ');
         }
-        return result;
     }
 
     template<typename... T>
-    std::vector<std::string> write_all(int indent, const T &... value) {
-        std::vector<std::string> result;
-        result.reserve(sizeof...(value));
-        (result.push_back([&] {
-            std::ostringstream out;
+    void write_joined(std::ostream &out, std::string_view separator, int indent, const T &... value) {
+        bool first = true;
+        (([&] {
+            if (!first) out << separator;
+            first = false;
             write(out, value, indent);
-            return out.str();
         }()), ...);
-        return result;
     }
 
     inline void write_string(std::ostream &out, std::string_view value) {
@@ -83,7 +78,7 @@ namespace debug_detail {
     void write_tuple(std::ostream &out, const T &value, int indent) {
         out << '(';
         std::apply([&](const auto &... item) {
-            out << join(", ", write_all(indent, item...));
+            write_joined(out, ", ", indent, item...);
         }, value);
         out << ')';
     }
@@ -102,12 +97,17 @@ namespace debug_detail {
         } else if constexpr (std::is_arithmetic_v<U>) {
             out << value;
         } else if constexpr (requires { value.first; value.second; value.third; value.fourth; }) {
-            out << '(' << join(", ", write_all(indent, value.first, value.second, value.third, value.fourth))
-                    << ')';
+            out << '(';
+            write_joined(out, ", ", indent, value.first, value.second, value.third, value.fourth);
+            out << ')';
         } else if constexpr (requires { value.first; value.second; value.third; }) {
-            out << '(' << join(", ", write_all(indent, value.first, value.second, value.third)) << ')';
+            out << '(';
+            write_joined(out, ", ", indent, value.first, value.second, value.third);
+            out << ')';
         } else if constexpr (requires { value.first; value.second; }) {
-            out << '(' << join(", ", write_all(indent, value.first, value.second)) << ')';
+            out << '(';
+            write_joined(out, ", ", indent, value.first, value.second);
+            out << ')';
         } else if constexpr (requires { value.has_value(); *value; }) {
             if (value) {
                 out << "Some(";
@@ -128,11 +128,15 @@ namespace debug_detail {
             out << '[';
             bool first = true;
             for (const auto &item: value) {
-                out << (first ? "\n" : ",\n") << std::string(indent + 2, ' ');
+                out << (first ? "\n" : ",\n");
+                write_indent(out, indent + 2);
                 write(out, item, indent + 2);
                 first = false;
             }
-            if (!first) out << '\n' << std::string(indent, ' ');
+            if (!first) {
+                out << '\n';
+                write_indent(out, indent);
+            }
             out << ']';
         } else if constexpr (Tuple<T>) {
             write_tuple(out, value, indent);
@@ -146,8 +150,9 @@ namespace debug_detail {
 
     template<typename... T>
     void print(const char *names, const char *file, int line, const T &... value) {
-        std::cerr << file << ':' << line << ": " << names << " = "
-                << join(", ", write_all(0, value...)) << '\n';
+        std::cerr << file << ':' << line << ": " << names << " = ";
+        write_joined(std::cerr, ", ", 0, value...);
+        std::cerr << '\n';
     }
 
     template<typename T>
