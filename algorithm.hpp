@@ -1,9 +1,14 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
+#include <functional>
 #include <numeric>
 #include <optional>
+#include <ranges>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -165,4 +170,44 @@ void euler_tour(T n, T root, Explorer &&explore, PreApplier &&apply_pre, PostApp
     };
 
     dfs(root, root);
+}
+
+/**
+ * ランレングス圧縮 O(n)
+ * 隣接する同じ要素を (値, 連続する個数) のペアにまとめる
+ *
+ * @tparam Count 個数の型 (デフォルト: long long)
+ * @param range 圧縮対象の列 (string, vector, array, ranges ビューなど)
+ * @param eq 同値判定関数 (デフォルト: std::equal_to<>)
+ * @return (要素, 連続個数) の vector
+ */
+template<Arithmetic Count = long long, std::ranges::input_range R, class Pred = std::equal_to<>>
+    requires (!std::is_bounded_array_v<std::remove_cvref_t<R>> ||
+              !std::is_same_v<std::remove_cv_t<std::remove_extent_t<std::remove_cvref_t<R>>>, char>) &&
+             std::predicate<Pred &, const std::ranges::range_value_t<R> &, const std::ranges::range_value_t<R> &>
+std::vector<std::pair<std::ranges::range_value_t<R>, Count>> run_length_encode(R &&range, Pred &&eq = {}) {
+    using T = std::ranges::range_value_t<R>;
+    std::vector<std::pair<T, Count>> res;
+    for (auto &&x: range) {
+        if (!res.empty() && std::invoke(eq, res.back().first, x)) {
+            ++res.back().second;
+        } else {
+            res.emplace_back(x, Count{1});
+        }
+    }
+    return res;
+}
+
+/**
+ * 文字列リテラル / C 文字列向けランレングス圧縮 O(n)
+ *
+ * @tparam Count 個数の型 (デフォルト: long long)
+ * @param s NULL 終端文字列
+ * @param eq 同値判定関数 (デフォルト: std::equal_to<>)
+ * @return (文字, 連続個数) の vector
+ */
+template<Arithmetic Count = long long, class Pred = std::equal_to<>>
+    requires std::predicate<Pred &, const char &, const char &>
+std::vector<std::pair<char, Count>> run_length_encode(const char *s, Pred &&eq = {}) {
+    return run_length_encode<Count>(std::string_view{s}, std::forward<Pred>(eq));
 }
