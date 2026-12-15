@@ -181,10 +181,8 @@ void euler_tour(T n, T root, Explorer &&explore, PreApplier &&apply_pre, PostApp
  * @param eq 同値判定関数 (デフォルト: std::equal_to<>)
  * @return (要素, 連続個数) の vector
  */
-template<Arithmetic Count = long long, std::ranges::input_range R, class Pred = std::equal_to<>>
-    requires (!std::is_bounded_array_v<std::remove_cvref_t<R>> ||
-              !std::is_same_v<std::remove_cv_t<std::remove_extent_t<std::remove_cvref_t<R>>>, char>) &&
-             std::predicate<Pred &, const std::ranges::range_value_t<R> &, const std::ranges::range_value_t<R> &>
+template<Arithmetic Count = long long, NonCStringRange R, class Pred = std::equal_to<>>
+    requires Predicate<Pred &, const std::ranges::range_value_t<R> &, const std::ranges::range_value_t<R> &>
 std::vector<std::pair<std::ranges::range_value_t<R>, Count>> run_length_encode(R &&range, Pred &&eq = {}) {
     using T = std::ranges::range_value_t<R>;
     std::vector<std::pair<T, Count>> res;
@@ -207,7 +205,100 @@ std::vector<std::pair<std::ranges::range_value_t<R>, Count>> run_length_encode(R
  * @return (文字, 連続個数) の vector
  */
 template<Arithmetic Count = long long, class Pred = std::equal_to<>>
-    requires std::predicate<Pred &, const char &, const char &>
+    requires Predicate<Pred &, const char &, const char &>
 std::vector<std::pair<char, Count>> run_length_encode(const char *s, Pred &&eq = {}) {
     return run_length_encode<Count>(std::string_view{s}, std::forward<Pred>(eq));
+}
+
+/**
+ * 約数列挙 O(sqrt(n))
+ * n の正の約数を昇順に列挙する
+ *
+ * @param n 対象の整数 (n <= 0 の場合は空の vector を返す)
+ * @return n の正の約数を昇順に格納した vector
+ */
+template<Integral T>
+std::vector<T> enumerate_divisors(T n) {
+    std::vector<T> low, high;
+    if constexpr (std::is_signed_v<T>) {
+        if (n <= 0) {
+            return low;
+        }
+    } else {
+        if (n == 0) {
+            return low;
+        }
+    }
+
+    for (T i = 1; i <= n / i; ++i) {
+        if (n % i == 0) {
+            low.push_back(i);
+            const T q = n / i;
+            if (q != i) {
+                high.push_back(q);
+            }
+        }
+    }
+
+    low.reserve(low.size() + high.size());
+    low.insert(low.end(), high.rbegin(), high.rend());
+    return low;
+}
+
+/**
+ * エラトステネスの篩 O(n log log n)
+ * 0 以上 n 以下の各整数が素数かどうかを判定したテーブルを返す
+ *
+ * @param n 上限 (n < 0 の場合は空の vector を返す)
+ * @return is_prime[i] = (i が素数なら true) となる長さ n + 1 の vector<bool>
+ */
+template<Integral T>
+std::vector<bool> eratosthenes_sieve(T n) {
+    if constexpr (std::is_signed_v<T>) {
+        if (n < 0) {
+            return {};
+        }
+    }
+
+    const std::size_t limit = static_cast<std::size_t>(n);
+    std::vector<bool> is_prime(limit + 1, true);
+    is_prime[0] = false;
+    if (limit >= 1) {
+        is_prime[1] = false;
+    }
+    for (std::size_t i = 4; i <= limit; i += 2) {
+        is_prime[i] = false;
+    }
+    for (std::size_t i = 3; i <= limit / i; i += 2) {
+        if (!is_prime[i]) {
+            continue;
+        }
+        const std::size_t step = i * 2;
+        for (std::size_t j = i * i; j <= limit; j += step) {
+            is_prime[j] = false;
+            if (j > limit - step) {
+                break;
+            }
+        }
+    }
+    return is_prime;
+}
+
+/**
+ * エラトステネスの篩による素数列挙 O(n log log n)
+ * n 以下の素数を昇順に列挙する
+ *
+ * @param n 上限
+ * @return n 以下の素数を昇順に格納した vector
+ */
+template<Integral T>
+std::vector<T> enumerate_primes(T n) {
+    const std::vector<bool> is_prime = eratosthenes_sieve(n);
+    std::vector<T> primes;
+    for (std::size_t i = 2; i < is_prime.size(); ++i) {
+        if (is_prime[i]) {
+            primes.push_back(static_cast<T>(i));
+        }
+    }
+    return primes;
 }
