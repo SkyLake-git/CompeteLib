@@ -1,5 +1,6 @@
 #pragma once
 #include <gmp.h>
+#include <iomanip>
 #include <iostream>
 
 namespace initializer {

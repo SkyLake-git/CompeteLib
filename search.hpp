@@ -2,7 +2,7 @@
 #include <queue>
 #include <stack>
 
-#include "lib/typings.hpp"
+#include "./typings.hpp"
 
 namespace search {
 }

@@ -6,8 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "lib/typings.hpp"
-#include "lib/utils.hpp"
+#include "./typings.hpp"
+#include "./utils.hpp"
 
 template<Arithmetic T>
 struct vec2 {
