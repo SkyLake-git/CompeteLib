@@ -99,13 +99,13 @@ struct simulated_annealing {
             iterations_breakdown += format_patched(
                 "- {:<4}: iterations {:>5} ({:>5}/{:<5}), accepted {:>5} ({:>5}/{:<5}), rejected {:>5} ({:>5}/{:<5}), score balance: {}\n",
                 label,
-                format_percentage(static_cast<double>(label_analytics.iterations) / aggregated_analytics.iterations),
+                format_patched("{:.1f}%", static_cast<double>(label_analytics.iterations) / aggregated_analytics.iterations * 100),
                 label_analytics.iterations,
                 aggregated_analytics.iterations,
-                format_percentage(static_cast<double>(label_analytics.accepted) / aggregated_analytics.accepted),
+                format_patched("{:.1f}%", static_cast<double>(label_analytics.accepted) / aggregated_analytics.accepted * 100),
                 label_analytics.accepted,
                 aggregated_analytics.accepted,
-                format_percentage(static_cast<double>(label_analytics.rejected) / aggregated_analytics.rejected),
+                format_patched("{:.1f}%", static_cast<double>(label_analytics.rejected) / aggregated_analytics.rejected * 100),
                 label_analytics.rejected,
                 aggregated_analytics.rejected,
                 label_analytics.score_balance

@@ -27,7 +27,6 @@ TEST(OnlineJudgeModeTest, DebugIsDisabledAndNoOp) {
 
 TEST(OnlineJudgeModeTest, FormatPatchedUsesStdVformat) {
     EXPECT_EQ(format_patched("{} + {} = {}", 2, 3, 5), "2 + 3 = 5");
-    EXPECT_EQ(format_percentage(0.75), "75.0%");
 }
 
 TEST(OnlineJudgeModeTest, MetaHeuristicsAnalyticsDisabledByDefault) {

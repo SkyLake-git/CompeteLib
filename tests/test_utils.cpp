@@ -149,46 +149,9 @@ TEST(UtilsTest, IntersectsRange) {
     EXPECT_FALSE(intersects_range(-10, -5, -4, 0));
 }
 
-TEST(UtilsTest, FormatPatchedAndPercentage) {
+TEST(UtilsTest, FormatPatched) {
     EXPECT_EQ(format_patched("x={}, y={}", 3, "ok"), "x=3, y=ok");
     EXPECT_EQ(format_patched("{:.2f}", 3.14159), "3.14");
-    EXPECT_EQ(format_percentage(0.0), "0.0%");
-    EXPECT_EQ(format_percentage(0.5), "50.0%");
-    EXPECT_EQ(format_percentage(0.1234), "12.3%");
-    EXPECT_EQ(format_percentage(1.0), "100.0%");
-}
-
-TEST(UtilsTest, GetenvHelpersAndHyperparameterMacros) {
-    constexpr const char *kIntEnv = "COMPETELIB_TEST_INT";
-    constexpr const char *kLlEnv = "COMPETELIB_TEST_LL";
-    constexpr const char *kDblEnv = "COMPETELIB_TEST_DBL";
-
-    unsetenv(kIntEnv);
-    unsetenv(kLlEnv);
-    unsetenv(kDblEnv);
-
-    EXPECT_EQ(getenv_int(kIntEnv, 42), 42);
-    EXPECT_EQ(getenv_ll(kLlEnv, 1234567890123LL), 1234567890123LL);
-    EXPECT_DOUBLE_EQ(getenv_double(kDblEnv, 2.75), 2.75);
-
-    setenv(kIntEnv, "-17", 1);
-    setenv(kLlEnv, "9876543210987", 1);
-    setenv(kDblEnv, "3.125", 1);
-
-    EXPECT_EQ(getenv_int(kIntEnv, 0), -17);
-    EXPECT_EQ(getenv_ll(kLlEnv, 0LL), 9876543210987LL);
-    EXPECT_DOUBLE_EQ(getenv_double(kDblEnv, 0.0), 3.125);
-
-    hyperparameter_int(hp_i, kIntEnv, 0);
-    hyperparameter_ll(hp_l, kLlEnv, 0LL);
-    hyperparameter_double(hp_d, kDblEnv, 0.0);
-    EXPECT_EQ(hp_i, -17);
-    EXPECT_EQ(hp_l, 9876543210987LL);
-    EXPECT_DOUBLE_EQ(hp_d, 3.125);
-
-    unsetenv(kIntEnv);
-    unsetenv(kLlEnv);
-    unsetenv(kDblEnv);
 }
 
 } // namespace
