@@ -29,6 +29,9 @@ private:
     [[no_unique_address]] Compare comp{};
 
 public:
+    using const_iterator = typename implicit_treap<S, op, e>::const_iterator;
+    using iterator = const_iterator;
+
     sorted_implicit_treap() = default;
 
     explicit sorted_implicit_treap(Compare c) : comp(std::move(c)) {
@@ -50,6 +53,22 @@ public:
 
     [[nodiscard]] bool empty() const {
         return tree.empty();
+    }
+
+    [[nodiscard]] const_iterator begin() const {
+        return tree.begin();
+    }
+
+    [[nodiscard]] const_iterator end() const {
+        return tree.end();
+    }
+
+    [[nodiscard]] const_iterator cbegin() const {
+        return tree.cbegin();
+    }
+
+    [[nodiscard]] const_iterator cend() const {
+        return tree.cend();
     }
 
     void reserve(std::size_t n) {
@@ -79,18 +98,18 @@ public:
 
     // ソート順を保つ位置に安定挿入し、挿入位置を返す: 期待 O(log N)
     int insert(S val) {
-        const int pos = tree.upper_bound(val, comp);
+        const int pos = static_cast<int>(tree.upper_bound(val, comp) - tree.begin());
         tree.insert(pos, std::move(val));
         return pos;
     }
 
     // 等価な要素が存在しない場合のみ挿入し、挿入されたかを返す: 期待 O(log N)
     bool insert_unique(S val) {
-        const int pos = tree.lower_bound(val, comp);
-        if (pos < tree.size() && !std::invoke(comp, val, tree.get(pos))) {
+        const auto it = tree.lower_bound(val, comp);
+        if (it != tree.end() && !std::invoke(comp, val, *it)) {
             return false;
         }
-        tree.insert(pos, std::move(val));
+        tree.insert(static_cast<int>(it - tree.begin()), std::move(val));
         return true;
     }
 
@@ -114,11 +133,11 @@ public:
         requires (Predicate<const Compare&, const S&, const Key&> &&
                   Predicate<const Compare&, const Key&, const S&>)
     bool erase_one(const Key &key) {
-        const int pos = tree.lower_bound(key, comp);
-        if (pos == tree.size() || std::invoke(comp, key, tree.get(pos))) {
+        const auto it = tree.lower_bound(key, comp);
+        if (it == tree.end() || std::invoke(comp, key, *it)) {
             return false;
         }
-        tree.erase(pos);
+        tree.erase(static_cast<int>(it - tree.begin()));
         return true;
     }
 
@@ -127,8 +146,8 @@ public:
         requires (Predicate<const Compare&, const S&, const Key&> &&
                   Predicate<const Compare&, const Key&, const S&>)
     int erase_all(const Key &key) {
-        const int l = tree.lower_bound(key, comp);
-        const int r = tree.upper_bound(key, comp);
+        const int l = static_cast<int>(tree.lower_bound(key, comp) - tree.begin());
+        const int r = static_cast<int>(tree.upper_bound(key, comp) - tree.begin());
         tree.erase_range(l, r);
         return r - l;
     }
@@ -151,31 +170,31 @@ public:
         return tree.pop_back();
     }
 
-    // !comp(a[i], key) となる最小のインデックス (存在しなければ size()): 期待 O(log N)
+    // !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
     template<class Key = S>
         requires Predicate<const Compare&, const S&, const Key&>
-    [[nodiscard]] int lower_bound(const Key &key) const {
+    [[nodiscard]] const_iterator lower_bound(const Key &key) const {
         return tree.lower_bound(key, comp);
     }
 
-    // 区間 [l, r) 内で !comp(a[i], key) となる最小のインデックス (存在しなければ r): 期待 O(log N)
+    // 区間 [l, r) 内で !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
     template<class Key = S>
         requires Predicate<const Compare&, const S&, const Key&>
-    [[nodiscard]] int lower_bound(int l, int r, const Key &key) const {
+    [[nodiscard]] const_iterator lower_bound(int l, int r, const Key &key) const {
         return tree.lower_bound(l, r, key, comp);
     }
 
-    // comp(key, a[i]) となる最小のインデックス (存在しなければ size()): 期待 O(log N)
+    // comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
     template<class Key = S>
         requires Predicate<const Compare&, const Key&, const S&>
-    [[nodiscard]] int upper_bound(const Key &key) const {
+    [[nodiscard]] const_iterator upper_bound(const Key &key) const {
         return tree.upper_bound(key, comp);
     }
 
-    // 区間 [l, r) 内で comp(key, a[i]) となる最小のインデックス (存在しなければ r): 期待 O(log N)
+    // 区間 [l, r) 内で comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
     template<class Key = S>
         requires Predicate<const Compare&, const Key&, const S&>
-    [[nodiscard]] int upper_bound(int l, int r, const Key &key) const {
+    [[nodiscard]] const_iterator upper_bound(int l, int r, const Key &key) const {
         return tree.upper_bound(l, r, key, comp);
     }
 
@@ -184,8 +203,8 @@ public:
         requires (Predicate<const Compare&, const S&, const Key&> &&
                   Predicate<const Compare&, const Key&, const S&>)
     [[nodiscard]] bool contains(const Key &key) const {
-        const int pos = tree.lower_bound(key, comp);
-        return pos < tree.size() && !std::invoke(comp, key, tree.get(pos));
+        const auto it = tree.lower_bound(key, comp);
+        return it != tree.end() && !std::invoke(comp, key, *it);
     }
 
     // key と等価な要素の個数を返す: 期待 O(log N)
@@ -193,7 +212,7 @@ public:
         requires (Predicate<const Compare&, const S&, const Key&> &&
                   Predicate<const Compare&, const Key&, const S&>)
     [[nodiscard]] int count(const Key &key) const {
-        return tree.upper_bound(key, comp) - tree.lower_bound(key, comp);
+        return static_cast<int>(tree.upper_bound(key, comp) - tree.lower_bound(key, comp));
     }
 
     // ソート順の区間 [l, r) のモノイド積を取得: 期待 O(log N)

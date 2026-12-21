@@ -1,8 +1,11 @@
 #pragma once
 #include <algorithm>
 #include <cassert>
+#include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <type_traits>
 #include <vector>
 
@@ -302,7 +305,122 @@ private:
         return res;
     }
 
+    const S &get_ref(int p) const {
+        assert(0 <= p && p < size());
+        int cur = root;
+        while (true) {
+            push(cur);
+            const int left_cnt = cnt(nodes[cur].l);
+            if (p < left_cnt) {
+                cur = nodes[cur].l;
+            } else if (p == left_cnt) {
+                return nodes[cur].val;
+            } else {
+                p -= left_cnt + 1;
+                cur = nodes[cur].r;
+            }
+        }
+    }
+
 public:
+    struct const_iterator {
+        using iterator_category = std::random_access_iterator_tag;
+        using value_type = S;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const S *;
+        using reference = const S &;
+
+    private:
+        const implicit_treap *tree = nullptr;
+        int idx = 0;
+
+        friend struct implicit_treap;
+
+        const_iterator(const implicit_treap *t, int i) : tree(t), idx(i) {
+        }
+
+    public:
+        const_iterator() = default;
+
+        [[nodiscard]] reference operator*() const {
+            assert(tree != nullptr);
+            return tree->get_ref(idx);
+        }
+
+        [[nodiscard]] pointer operator->() const {
+            assert(tree != nullptr);
+            return &tree->get_ref(idx);
+        }
+
+        [[nodiscard]] reference operator[](difference_type n) const {
+            assert(tree != nullptr);
+            return tree->get_ref(idx + static_cast<int>(n));
+        }
+
+        const_iterator &operator++() {
+            ++idx;
+            return *this;
+        }
+
+        const_iterator operator++(int) {
+            const_iterator tmp = *this;
+            ++idx;
+            return tmp;
+        }
+
+        const_iterator &operator--() {
+            --idx;
+            return *this;
+        }
+
+        const_iterator operator--(int) {
+            const_iterator tmp = *this;
+            --idx;
+            return tmp;
+        }
+
+        const_iterator &operator+=(difference_type n) {
+            idx += static_cast<int>(n);
+            return *this;
+        }
+
+        const_iterator &operator-=(difference_type n) {
+            idx -= static_cast<int>(n);
+            return *this;
+        }
+
+        [[nodiscard]] friend const_iterator operator+(const_iterator it, difference_type n) {
+            it += n;
+            return it;
+        }
+
+        [[nodiscard]] friend const_iterator operator+(difference_type n, const_iterator it) {
+            it += n;
+            return it;
+        }
+
+        [[nodiscard]] friend const_iterator operator-(const_iterator it, difference_type n) {
+            it -= n;
+            return it;
+        }
+
+        [[nodiscard]] friend difference_type operator-(const const_iterator &a, const const_iterator &b) {
+            assert(a.tree == b.tree);
+            return static_cast<difference_type>(a.idx) - static_cast<difference_type>(b.idx);
+        }
+
+        [[nodiscard]] friend bool operator==(const const_iterator &a, const const_iterator &b) {
+            return a.tree == b.tree && a.idx == b.idx;
+        }
+
+        [[nodiscard]] friend auto operator<=>(const const_iterator &a, const const_iterator &b) {
+            assert(a.tree == b.tree);
+            return a.idx <=> b.idx;
+        }
+    };
+
+    using iterator = const_iterator;
+
     implicit_treap() = default;
 
     explicit implicit_treap(int n)
@@ -342,6 +460,22 @@ public:
         return root == -1;
     }
 
+    [[nodiscard]] const_iterator begin() const {
+        return const_iterator(this, 0);
+    }
+
+    [[nodiscard]] const_iterator end() const {
+        return const_iterator(this, size());
+    }
+
+    [[nodiscard]] const_iterator cbegin() const {
+        return begin();
+    }
+
+    [[nodiscard]] const_iterator cend() const {
+        return end();
+    }
+
     void reserve(std::size_t n) {
         nodes.reserve(n);
     }
@@ -354,20 +488,7 @@ public:
 
     // 位置 p の要素を取得: 期待 O(log N)
     [[nodiscard]] S get(int p) const {
-        assert(0 <= p && p < size());
-        int cur = root;
-        while (true) {
-            push(cur);
-            const int left_cnt = cnt(nodes[cur].l);
-            if (p < left_cnt) {
-                cur = nodes[cur].l;
-            } else if (p == left_cnt) {
-                return nodes[cur].val;
-            } else {
-                p -= left_cnt + 1;
-                cur = nodes[cur].r;
-            }
-        }
+        return get_ref(p);
     }
 
     [[nodiscard]] S operator[](int p) const {
@@ -579,46 +700,46 @@ public:
         return min_left(r, pred);
     }
 
-    // ソート済み列に対して !comp(a[i], key) となる最小のインデックス i (存在しなければ size()): 期待 O(log N)
+    // ソート済み列に対して !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const S&, const Key&>
-    [[nodiscard]] int lower_bound(const Key &key, Compare &&comp = {}) const {
-        return lower_bound_subtree(root, key, comp);
+    [[nodiscard]] const_iterator lower_bound(const Key &key, Compare &&comp = {}) const {
+        return const_iterator(this, lower_bound_subtree(root, key, comp));
     }
 
-    // ソート済み区間 [l, r) に対して !comp(a[i], key) となる最小のインデックス i (存在しなければ r): 期待 O(log N)
+    // ソート済み区間 [l, r) に対して !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const S&, const Key&>
-    [[nodiscard]] int lower_bound(int l, int r, const Key &key, Compare &&comp = {}) const {
+    [[nodiscard]] const_iterator lower_bound(int l, int r, const Key &key, Compare &&comp = {}) const {
         assert(0 <= l && l <= r && r <= size());
-        if (l == r) return l;
-        if (l == 0 && r == size()) return lower_bound_subtree(root, key, comp);
+        if (l == r) return const_iterator(this, l);
+        if (l == 0 && r == size()) return const_iterator(this, lower_bound_subtree(root, key, comp));
         auto [t1, t23] = split(root, l);
         auto [t2, t3] = split(t23, r - l);
         const int res = l + lower_bound_subtree(t2, key, comp);
         root = merge(t1, merge(t2, t3));
-        return res;
+        return const_iterator(this, res);
     }
 
-    // ソート済み列に対して comp(key, a[i]) となる最小のインデックス i (存在しなければ size()): 期待 O(log N)
+    // ソート済み列に対して comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const Key&, const S&>
-    [[nodiscard]] int upper_bound(const Key &key, Compare &&comp = {}) const {
-        return upper_bound_subtree(root, key, comp);
+    [[nodiscard]] const_iterator upper_bound(const Key &key, Compare &&comp = {}) const {
+        return const_iterator(this, upper_bound_subtree(root, key, comp));
     }
 
-    // ソート済み区間 [l, r) に対して comp(key, a[i]) となる最小のインデックス i (存在しなければ r): 期待 O(log N)
+    // ソート済み区間 [l, r) に対して comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const Key&, const S&>
-    [[nodiscard]] int upper_bound(int l, int r, const Key &key, Compare &&comp = {}) const {
+    [[nodiscard]] const_iterator upper_bound(int l, int r, const Key &key, Compare &&comp = {}) const {
         assert(0 <= l && l <= r && r <= size());
-        if (l == r) return l;
-        if (l == 0 && r == size()) return upper_bound_subtree(root, key, comp);
+        if (l == r) return const_iterator(this, l);
+        if (l == 0 && r == size()) return const_iterator(this, upper_bound_subtree(root, key, comp));
         auto [t1, t23] = split(root, l);
         auto [t2, t3] = split(t23, r - l);
         const int res = l + upper_bound_subtree(t2, key, comp);
         root = merge(t1, merge(t2, t3));
-        return res;
+        return const_iterator(this, res);
     }
 
     // 現在の列を std::vector<S> として取り出す: O(N)
