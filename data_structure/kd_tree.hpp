@@ -1,8 +1,8 @@
 #pragma once
 #include <vector>
 
-#include "lib/typings.hpp"
-#include "lib/vector.hpp"
+#include "../typings.hpp"
+#include "../vector.hpp"
 
 /**
  * 二次元空間にある点群に対して、以下の操作を高速に行える k-d 木

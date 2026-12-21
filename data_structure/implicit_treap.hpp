@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "lib/typings.hpp"
+#include "../typings.hpp"
 
 namespace detail {
     struct implicit_treap_default_tag {

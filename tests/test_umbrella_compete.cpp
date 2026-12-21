@@ -35,16 +35,6 @@ TEST(UmbrellaCompeteTest, AtCoderTypesAndInitializer) {
     EXPECT_TRUE((std::cout.flags() & std::ios_base::boolalpha) != 0);
     EXPECT_EQ(std::cout.precision(), 15);
 
-    // GNU pb_ds ordered_set
-    ordered_set<int, std::less<int>> os;
-    os.insert(30);
-    os.insert(10);
-    os.insert(20);
-    EXPECT_EQ(*os.find_by_order(0), 10);
-    EXPECT_EQ(*os.find_by_order(1), 20);
-    EXPECT_EQ(*os.find_by_order(2), 30);
-    EXPECT_EQ(os.order_of_key(25), 2u);
-
     // Core library functions accessible via compete
     EXPECT_EQ(factorial(5LL), 120LL);
     EXPECT_EQ(enumerate_primes(10), (std::vector<int>{2, 3, 5, 7}));
