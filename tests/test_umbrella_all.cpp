@@ -24,6 +24,10 @@ TEST(UmbrellaAllTest, AllHeadersComposeCleanly) {
     g[1].emplace_back(1, 0, 1);
     EXPECT_EQ(graph::directed::detect_cycle(g).size(), 2u);
 
+    implicit_treap<int> tr(std::vector<int>{1, 2, 3});
+    tr.reverse();
+    EXPECT_EQ(tr.to_vector(), (std::vector<int>{3, 2, 1}));
+
     EXPECT_EQ(enumerate_divisors(12), (std::vector<int>{1, 2, 3, 4, 6, 12}));
 }
 
