@@ -183,7 +183,7 @@ void euler_tour(T n, T root, Explorer &&explore, PreApplier &&apply_pre, PostApp
  * @return (要素, 連続個数) の vector
  */
 template<Arithmetic Count = long long, NonCStringRange R, class Pred = std::equal_to<>>
-    requires Predicate<Pred &, const std::ranges::range_value_t<R> &, const std::ranges::range_value_t<R> &>
+    requires Predicate<Pred&, const std::ranges::range_value_t<R>&, const std::ranges::range_value_t<R>&>
 std::vector<std::pair<std::ranges::range_value_t<R>, Count>> run_length_encode(R &&range, Pred &&eq = {}) {
     using T = std::ranges::range_value_t<R>;
     std::vector<std::pair<T, Count>> res;
@@ -206,7 +206,7 @@ std::vector<std::pair<std::ranges::range_value_t<R>, Count>> run_length_encode(R
  * @return (文字, 連続個数) の vector
  */
 template<Arithmetic Count = long long, class Pred = std::equal_to<>>
-    requires Predicate<Pred &, const char &, const char &>
+    requires Predicate<Pred&, const char&, const char&>
 std::vector<std::pair<char, Count>> run_length_encode(const char *s, Pred &&eq = {}) {
     return run_length_encode<Count>(std::string_view{s}, std::forward<Pred>(eq));
 }
@@ -261,7 +261,7 @@ std::vector<bool> eratosthenes_sieve(T n) {
         }
     }
 
-    const std::size_t limit = static_cast<std::size_t>(n);
+    const auto limit = static_cast<std::size_t>(n);
     std::vector<bool> is_prime(limit + 1, true);
     is_prime[0] = false;
     if (limit >= 1) {
