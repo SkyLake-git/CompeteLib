@@ -252,6 +252,26 @@ private:
         pull(u);
     }
 
+    int insert_dfs(int u, int p, int nid) requires has_monoid {
+        if (u == -1) return nid;
+        if (nodes[nid].priority > nodes[u].priority) {
+            auto [t1, t2] = split(u, p);
+            nodes[nid].l = t1;
+            nodes[nid].r = t2;
+            pull(nid);
+            return nid;
+        }
+        push(u);
+        const int left_cnt = cnt(nodes[u].l);
+        if (p <= left_cnt) {
+            nodes[u].l = insert_dfs(nodes[u].l, p, nid);
+        } else {
+            nodes[u].r = insert_dfs(nodes[u].r, p - left_cnt - 1, nid);
+        }
+        pull(u);
+        return u;
+    }
+
     S prod_dfs(int u, int l, int r) const requires has_monoid {
         if (u == -1 || l >= r) return std::invoke(e);
         if (l == 0 && r == nodes[u].cnt) return nodes[u].acc;
@@ -513,8 +533,34 @@ public:
     void insert(int p, S val) {
         assert(0 <= p && p <= size());
         const int nid = alloc_node(std::move(val));
-        auto [t1, t2] = split(root, p);
-        root = merge(merge(t1, nid), t2);
+        if constexpr (has_monoid) {
+            root = insert_dfs(root, p, nid);
+        } else {
+            const std::uint64_t prio = nodes[nid].priority;
+            int *link = &root;
+            while (true) {
+                const int cur = *link;
+                if (cur == -1 || prio > nodes[cur].priority) {
+                    if (cur != -1) {
+                        auto [t1, t2] = split(cur, p);
+                        nodes[nid].l = t1;
+                        nodes[nid].r = t2;
+                        pull(nid);
+                    }
+                    *link = nid;
+                    return;
+                }
+                push(cur);
+                ++nodes[cur].cnt;
+                const int left_cnt = cnt(nodes[cur].l);
+                if (p <= left_cnt) {
+                    link = &nodes[cur].l;
+                } else {
+                    p -= left_cnt + 1;
+                    link = &nodes[cur].r;
+                }
+            }
+        }
     }
 
     // 位置 p の直前に列 v を一括挿入: 期待 O(|v| + log N)
