@@ -1,0 +1,17 @@
+#pragma once
+#include "./typings.hpp"
+#include "./numerics.hpp"
+#include "./records.hpp"
+#include "./debug.hpp"
+#include "./utils.hpp"
+#include "./arrays.hpp"
+#include "./algorithm.hpp"
+#include "./vector.hpp"
+#include "./data_structure/all"
+#include "./compare.hpp"
+#include "./strings.hpp"
+#include "./graph.hpp"
+#include "./meta_heuristics.hpp"
+
+#include "./initializer.hpp"
+#include "./usings.hpp"

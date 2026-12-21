@@ -10,7 +10,7 @@
 #include "./arrays.hpp"
 #include "./algorithm.hpp"
 #include "./vector.hpp"
-#include "./data_structure.hpp"
+#include "./data_structure/all"
 #include "./compare.hpp"
 #include "./strings.hpp"
 #include "./graph.hpp"
