@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <random>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -611,45 +613,47 @@ TEST(ImplicitTreapTest, LinearBuildAndMediumScaleSmoke) {
 
 TEST(ImplicitTreapTest, LowerBoundAndUpperBoundBasicAndRange) {
     implicit_treap<int> empty_tr;
-    EXPECT_EQ(empty_tr.lower_bound(10), 0);
-    EXPECT_EQ(empty_tr.upper_bound(10), 0);
-    EXPECT_EQ(empty_tr.lower_bound(0, 0, 10), 0);
-    EXPECT_EQ(empty_tr.upper_bound(0, 0, 10), 0);
+    EXPECT_EQ(empty_tr.lower_bound(10), empty_tr.end());
+    EXPECT_EQ(empty_tr.upper_bound(10), empty_tr.end());
+    EXPECT_EQ(empty_tr.lower_bound(0, 0, 10), empty_tr.begin());
+    EXPECT_EQ(empty_tr.upper_bound(0, 0, 10), empty_tr.begin());
 
     // Duplicates & boundary values
     implicit_treap<int> tr(std::vector<int>{10, 20, 20, 20, 30});
-    EXPECT_EQ(tr.lower_bound(5), 0);
-    EXPECT_EQ(tr.upper_bound(5), 0);
-    EXPECT_EQ(tr.lower_bound(10), 0);
-    EXPECT_EQ(tr.upper_bound(10), 1);
-    EXPECT_EQ(tr.lower_bound(20), 1);
-    EXPECT_EQ(tr.upper_bound(20), 4);
-    EXPECT_EQ(tr.lower_bound(25), 4);
-    EXPECT_EQ(tr.upper_bound(25), 4);
-    EXPECT_EQ(tr.lower_bound(30), 4);
-    EXPECT_EQ(tr.upper_bound(30), 5);
-    EXPECT_EQ(tr.lower_bound(40), 5);
-    EXPECT_EQ(tr.upper_bound(40), 5);
+    EXPECT_EQ(tr.lower_bound(5) - tr.begin(), 0);
+    EXPECT_EQ(tr.upper_bound(5) - tr.begin(), 0);
+    EXPECT_EQ(*tr.lower_bound(10), 10);
+    EXPECT_EQ(tr.lower_bound(10) - tr.begin(), 0);
+    EXPECT_EQ(tr.upper_bound(10) - tr.begin(), 1);
+    EXPECT_EQ(*tr.lower_bound(20), 20);
+    EXPECT_EQ(tr.lower_bound(20) - tr.begin(), 1);
+    EXPECT_EQ(tr.upper_bound(20) - tr.begin(), 4);
+    EXPECT_EQ(tr.lower_bound(25) - tr.begin(), 4);
+    EXPECT_EQ(tr.upper_bound(25) - tr.begin(), 4);
+    EXPECT_EQ(tr.lower_bound(30) - tr.begin(), 4);
+    EXPECT_EQ(tr.upper_bound(30), tr.end());
+    EXPECT_EQ(tr.lower_bound(40), tr.end());
+    EXPECT_EQ(tr.upper_bound(40), tr.end());
 
     // Full range and empty range overloads
-    EXPECT_EQ(tr.lower_bound(0, 5, 20), 1);
-    EXPECT_EQ(tr.upper_bound(0, 5, 20), 4);
-    EXPECT_EQ(tr.lower_bound(2, 2, 20), 2);
-    EXPECT_EQ(tr.upper_bound(2, 2, 20), 2);
+    EXPECT_EQ(tr.lower_bound(0, 5, 20) - tr.begin(), 1);
+    EXPECT_EQ(tr.upper_bound(0, 5, 20) - tr.begin(), 4);
+    EXPECT_EQ(tr.lower_bound(2, 2, 20) - tr.begin(), 2);
+    EXPECT_EQ(tr.upper_bound(2, 2, 20) - tr.begin(), 2);
 
     // Sorted subrange inside an overall unsorted sequence
     implicit_treap<int> mixed(std::vector<int>{99, 100, 10, 20, 20, 35, -5, -10});
-    EXPECT_EQ(mixed.lower_bound(2, 6, 20), 3);
-    EXPECT_EQ(mixed.upper_bound(2, 6, 20), 5);
-    EXPECT_EQ(mixed.lower_bound(2, 6, 5), 2);
-    EXPECT_EQ(mixed.upper_bound(2, 6, 40), 6);
+    EXPECT_EQ(mixed.lower_bound(2, 6, 20) - mixed.begin(), 3);
+    EXPECT_EQ(mixed.upper_bound(2, 6, 20) - mixed.begin(), 5);
+    EXPECT_EQ(mixed.lower_bound(2, 6, 5) - mixed.begin(), 2);
+    EXPECT_EQ(mixed.upper_bound(2, 6, 40) - mixed.begin(), 6);
 
     // Descending order after reverse with std::greater<>
     tr.reverse(); // 30, 20, 20, 20, 10
-    EXPECT_EQ(tr.lower_bound(20, std::greater<>{}), 1);
-    EXPECT_EQ(tr.upper_bound(20, std::greater<>{}), 4);
-    EXPECT_EQ(tr.lower_bound(35, std::greater<>{}), 0);
-    EXPECT_EQ(tr.upper_bound(10, std::greater<>{}), 5);
+    EXPECT_EQ(tr.lower_bound(20, std::greater<>{}) - tr.begin(), 1);
+    EXPECT_EQ(tr.upper_bound(20, std::greater<>{}) - tr.begin(), 4);
+    EXPECT_EQ(tr.lower_bound(35, std::greater<>{}) - tr.begin(), 0);
+    EXPECT_EQ(tr.upper_bound(10, std::greater<>{}), tr.end());
 
     // Heterogeneous key lookup on struct elements
     struct Item {
@@ -657,8 +661,9 @@ TEST(ImplicitTreapTest, LowerBoundAndUpperBoundBasicAndRange) {
         int id;
     };
     implicit_treap<Item> items(std::vector<Item>{{10, 1}, {20, 2}, {20, 3}, {30, 4}});
-    EXPECT_EQ(items.lower_bound(20LL, [](const Item &a, long long k) { return a.key < k; }), 1);
-    EXPECT_EQ(items.upper_bound(20LL, [](long long k, const Item &a) { return k < a.key; }), 3);
+    EXPECT_EQ(items.lower_bound(20LL, [](const Item &a, long long k) { return a.key < k; }) - items.begin(), 1);
+    EXPECT_EQ(items.upper_bound(20LL, [](long long k, const Item &a) { return k < a.key; }) - items.begin(), 3);
+    EXPECT_EQ(items.lower_bound(20LL, [](const Item &a, long long k) { return a.key < k; })->id, 2);
 }
 
 TEST(SortedImplicitTreapTest, BasicOperationsAndStability) {
@@ -669,8 +674,8 @@ TEST(SortedImplicitTreapTest, BasicOperationsAndStability) {
     EXPECT_EQ(empty_st.count(10), 0);
     EXPECT_FALSE(empty_st.erase_one(10));
     EXPECT_EQ(empty_st.erase_all(10), 0);
-    EXPECT_EQ(empty_st.lower_bound(10), 0);
-    EXPECT_EQ(empty_st.upper_bound(10), 0);
+    EXPECT_EQ(empty_st.lower_bound(10), empty_st.end());
+    EXPECT_EQ(empty_st.upper_bound(10), empty_st.end());
 
     // Unsorted vector input is automatically sorted
     sorted_implicit_treap<int> st(std::vector<int>{30, 10, 20, 10, 40});
@@ -680,10 +685,10 @@ TEST(SortedImplicitTreapTest, BasicOperationsAndStability) {
     EXPECT_TRUE(st.contains(20));
     EXPECT_FALSE(st.contains(25));
     EXPECT_EQ(st.count(10), 2);
-    EXPECT_EQ(st.lower_bound(10), 0);
-    EXPECT_EQ(st.upper_bound(10), 2);
-    EXPECT_EQ(st.lower_bound(1, 4, 20), 2);
-    EXPECT_EQ(st.upper_bound(1, 4, 20), 3);
+    EXPECT_EQ(st.lower_bound(10), st.begin());
+    EXPECT_EQ(st.upper_bound(10) - st.begin(), 2);
+    EXPECT_EQ(st.lower_bound(1, 4, 20) - st.begin(), 2);
+    EXPECT_EQ(st.upper_bound(1, 4, 20) - st.begin(), 3);
 
     // insert / insert_unique / insert_range
     EXPECT_EQ(st.insert(20), 3);
@@ -754,8 +759,8 @@ TEST(SortedImplicitTreapTest, CustomComparatorAndMonoidAggregation) {
     sorted_implicit_treap<long long, std::less<>, sum_op, sum_e> asc(
         std::vector<long long>{10, 2, 8, 4, 6, 4}
     );
-    const int l = asc.lower_bound(4);
-    const int r = asc.upper_bound(8);
+    const int l = static_cast<int>(asc.lower_bound(4) - asc.begin());
+    const int r = static_cast<int>(asc.upper_bound(8) - asc.begin());
     EXPECT_EQ(asc.prod(l, r), 4 + 4 + 6 + 8);
 }
 
@@ -818,8 +823,8 @@ TEST(SortedImplicitTreapTest, RandomizedStressAgainstSortedVector) {
         const long long q = static_cast<long long>(rng() % 35) - 2;
         const auto lb = std::lower_bound(ref.begin(), ref.end(), q);
         const auto ub = std::upper_bound(ref.begin(), ref.end(), q);
-        EXPECT_EQ(st.lower_bound(q), static_cast<int>(lb - ref.begin()));
-        EXPECT_EQ(st.upper_bound(q), static_cast<int>(ub - ref.begin()));
+        EXPECT_EQ(st.lower_bound(q) - st.begin(), lb - ref.begin());
+        EXPECT_EQ(st.upper_bound(q) - st.begin(), ub - ref.begin());
         EXPECT_EQ(st.count(q), static_cast<int>(ub - lb));
         EXPECT_EQ(st.contains(q), lb != ub);
 
@@ -843,6 +848,88 @@ TEST(SortedImplicitTreapTest, RandomizedStressAgainstSortedVector) {
         }
     }
     EXPECT_EQ(st.to_vector(), ref);
+}
+
+TEST(ImplicitTreapTest, IteratorsBeginEnd) {
+    static_assert(std::random_access_iterator<implicit_treap<int>::const_iterator>);
+    static_assert(std::random_access_iterator<implicit_treap<int>::iterator>);
+    static_assert(std::ranges::random_access_range<implicit_treap<int>>);
+    static_assert(std::ranges::random_access_range<const implicit_treap<int>>);
+
+    implicit_treap<int> empty_tr;
+    EXPECT_EQ(empty_tr.begin(), empty_tr.end());
+    EXPECT_EQ(empty_tr.cbegin(), empty_tr.cend());
+    EXPECT_EQ(empty_tr.end() - empty_tr.begin(), 0);
+    int empty_cnt = 0;
+    for (int x : empty_tr) {
+        (void)x;
+        ++empty_cnt;
+    }
+    EXPECT_EQ(empty_cnt, 0);
+
+    implicit_treap<int> tr(std::vector<int>{10, 20, 30, 40, 50});
+    std::vector<int> collected;
+    for (int x : tr) collected.push_back(x);
+    EXPECT_EQ(collected, (std::vector<int>{10, 20, 30, 40, 50}));
+
+    // Const range-for and reverse interaction
+    tr.reverse(1, 4); // 10, 40, 30, 20, 50
+    const auto &ctr = tr;
+    EXPECT_EQ((std::vector<int>(ctr.begin(), ctr.end())), (std::vector<int>{10, 40, 30, 20, 50}));
+
+    // Random-access arithmetic, arrow, subscript, comparisons
+    auto it = tr.begin();
+    EXPECT_EQ(*it, 10);
+    EXPECT_EQ(it[2], 30);
+    EXPECT_EQ(*(it + 3), 20);
+    EXPECT_EQ(*(2 + it), 30);
+    it += 4;
+    EXPECT_EQ(*it, 50);
+    EXPECT_EQ(it - tr.begin(), 4);
+    EXPECT_EQ(tr.end() - it, 1);
+    EXPECT_EQ(*(--it), 20);
+    EXPECT_EQ(*(it--), 20);
+    EXPECT_EQ(*it, 30);
+    EXPECT_EQ(*(it++), 30);
+    EXPECT_EQ(*it, 20);
+    EXPECT_LT(tr.begin(), it);
+    EXPECT_LE(tr.begin(), tr.begin());
+    EXPECT_GT(tr.end(), it);
+
+    // operator->
+    implicit_treap<std::string> str_tr(std::vector<std::string>{"ab", "cdef"});
+    EXPECT_EQ(str_tr.begin()->size(), 2u);
+    EXPECT_EQ((str_tr.begin() + 1)->size(), 4u);
+
+    // Default-constructed iterator equality
+    implicit_treap<int>::const_iterator def1, def2;
+    EXPECT_EQ(def1, def2);
+    EXPECT_NE(def1, tr.begin());
+    EXPECT_EQ(def1 - def2, 0);
+}
+
+TEST(SortedImplicitTreapTest, IteratorsBeginEnd) {
+    static_assert(std::random_access_iterator<sorted_implicit_treap<int>::const_iterator>);
+    static_assert(std::ranges::random_access_range<sorted_implicit_treap<int>>);
+    static_assert(std::ranges::random_access_range<const sorted_implicit_treap<int>>);
+
+    sorted_implicit_treap<int> empty_st;
+    EXPECT_EQ(empty_st.begin(), empty_st.end());
+    EXPECT_EQ(empty_st.cbegin(), empty_st.cend());
+
+    sorted_implicit_treap<int> st(std::vector<int>{30, 10, 20, 10, 40});
+    const std::vector<int> via_iter(st.begin(), st.end());
+    EXPECT_EQ(via_iter, (std::vector<int>{10, 10, 20, 30, 40}));
+
+    auto lb = std::lower_bound(st.begin(), st.end(), 20);
+    ASSERT_NE(lb, st.end());
+    EXPECT_EQ(*lb, 20);
+    EXPECT_EQ(lb - st.begin(), 2);
+
+    const auto &cst = st;
+    std::vector<int> via_range;
+    for (int x : cst) via_range.push_back(x);
+    EXPECT_EQ(via_range, (std::vector<int>{10, 10, 20, 30, 40}));
 }
 
 } // namespace
