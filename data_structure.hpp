@@ -513,43 +513,27 @@ namespace detail {
 }
 
 /**
- * 遅延評価・反転対応 Implicit Treap (配列ライクな乱択平衡二分探索木)
+ * 反転・モノイド集約対応 Implicit Treap (配列ライクな乱択平衡二分探索木)
  *
- * 以下の 3 通りのテンプレート指定に対応します:
+ * 以下の 2 通りのテンプレート指定に対応します:
  * 1. implicit_treap<S>:
- *    純粋な動的配列 (insert / erase / reverse / rotate / get / set / lower_bound / upper_bound)
+ *    動的配列 (insert / erase / reverse / rotate / get / set / lower_bound / upper_bound)
  * 2. implicit_treap<S, op, e>:
- *    モノイド区間積 + 二分探索 (prod / all_prod / max_right / min_left)
- * 3. implicit_treap<S, op, e, F, mapping, composition, id>:
- *    ACL lazy_segtree 互換の遅延作用付き (apply / apply_all)
+ *    モノイド区間積 + 木上二分探索 (prod / all_prod / max_right / min_left)
  *
  * - op(a, b) は結合的かつ非可換でも利用可能 (反転時は要素列の並びのみ反転し、各ノードに正順・逆順集約を保持)
- * - composition(f, g) は f(g(x)) の順 (f が新しい作用、g が古い作用)
- * - 構築 / to_vector: O(N)、all_prod / 全区間 reverse / apply_all: O(1)、その他の基本操作: 期待 O(log N)
+ * - 構築 / to_vector: O(N)、all_prod / 全区間 reverse: O(1)、その他の基本操作: 期待 O(log N)
  */
 template<
     class S,
     auto op = detail::implicit_treap_default_tag{},
-    auto e = detail::implicit_treap_default_tag{},
-    class F = detail::implicit_treap_default_tag,
-    auto mapping = detail::implicit_treap_default_tag{},
-    auto composition = detail::implicit_treap_default_tag{},
-    auto id = detail::implicit_treap_default_tag{}
+    auto e = detail::implicit_treap_default_tag{}
 >
 struct implicit_treap {
     static constexpr bool has_monoid = !std::is_same_v<decltype(op), detail::implicit_treap_default_tag>;
     static constexpr bool has_e = !std::is_same_v<decltype(e), detail::implicit_treap_default_tag>;
-    static constexpr bool has_lazy = !std::is_same_v<F, detail::implicit_treap_default_tag>;
-    static constexpr bool has_mapping = !std::is_same_v<decltype(mapping), detail::implicit_treap_default_tag>;
-    static constexpr bool has_composition = !std::is_same_v<decltype(composition), detail::implicit_treap_default_tag>;
-    static constexpr bool has_id = !std::is_same_v<decltype(id), detail::implicit_treap_default_tag>;
 
     static_assert(has_monoid == has_e, "implicit_treap: both op and e must be provided together");
-    static_assert(!has_lazy || has_monoid, "implicit_treap: lazy operations require monoid (op, e)");
-    static_assert(
-        has_lazy == has_mapping && has_lazy == has_composition && has_lazy == has_id,
-        "implicit_treap: F, mapping, composition, and id must all be provided together"
-    );
     static_assert([] {
         if constexpr (has_monoid) {
             return std::is_invocable_r_v<S, decltype(op), S, S> &&
@@ -557,18 +541,9 @@ struct implicit_treap {
         }
         return true;
     }(), "implicit_treap: op must be invocable as S(S, S) and e as S()");
-    static_assert([] {
-        if constexpr (has_lazy) {
-            return std::is_invocable_r_v<S, decltype(mapping), F, S> &&
-                   std::is_invocable_r_v<F, decltype(composition), F, F> &&
-                   std::is_invocable_r_v<F, decltype(id)>;
-        }
-        return true;
-    }(), "implicit_treap: mapping must be S(F, S), composition F(F, F), and id F()");
 
 private:
     using acc_storage_t = std::conditional_t<has_monoid, S, detail::implicit_treap_empty>;
-    using lazy_storage_t = std::conditional_t<has_lazy, F, detail::implicit_treap_empty>;
 
     static acc_storage_t make_acc(const S &v) {
         if constexpr (has_monoid) {
@@ -579,31 +554,20 @@ private:
         }
     }
 
-    static lazy_storage_t make_lazy_id() {
-        if constexpr (has_lazy) {
-            return std::invoke(id);
-        } else {
-            return {};
-        }
-    }
-
     struct node {
         S val;
         [[no_unique_address]] acc_storage_t acc;
         [[no_unique_address]] acc_storage_t rev_acc;
-        [[no_unique_address]] lazy_storage_t lazy;
         std::uint64_t priority;
         int l = -1;
         int r = -1;
         int cnt = 1;
         bool rev = false;
-        bool has_lazy_tag = false;
 
         node(S v, std::uint64_t prio)
             : val(std::move(v)),
               acc(make_acc(val)),
               rev_acc(make_acc(val)),
-              lazy(make_lazy_id()),
               priority(prio) {
         }
     };
@@ -669,26 +633,6 @@ private:
         }
     }
 
-    void apply_lazy(int u, const F &f) const requires has_lazy {
-        if (u == -1) return;
-        node &nd = nodes[u];
-        if (nd.l == -1 && nd.r == -1) {
-            nd.val = std::invoke(mapping, f, nd.val);
-            nd.acc = nd.val;
-            nd.rev_acc = nd.val;
-            return;
-        }
-        nd.val = std::invoke(mapping, f, nd.val);
-        nd.acc = std::invoke(mapping, f, nd.acc);
-        nd.rev_acc = std::invoke(mapping, f, nd.rev_acc);
-        if (nd.has_lazy_tag) {
-            nd.lazy = std::invoke(composition, f, nd.lazy);
-        } else {
-            nd.lazy = f;
-            nd.has_lazy_tag = true;
-        }
-    }
-
     void push(int u) const {
         if (u == -1) return;
         node &nd = nodes[u];
@@ -697,14 +641,6 @@ private:
             if (nd.l != -1) apply_rev(nd.l);
             if (nd.r != -1) apply_rev(nd.r);
             nd.rev = false;
-        }
-        if constexpr (has_lazy) {
-            if (nd.has_lazy_tag) {
-                if (nd.l != -1) apply_lazy(nd.l, nd.lazy);
-                if (nd.r != -1) apply_lazy(nd.r, nd.lazy);
-                nd.lazy = std::invoke(id);
-                nd.has_lazy_tag = false;
-            }
         }
     }
 
@@ -829,26 +765,6 @@ private:
         return res;
     }
 
-    void apply_dfs(int u, int l, int r, const F &f) requires has_lazy {
-        if (u == -1 || l >= r) return;
-        if (l == 0 && r == nodes[u].cnt) {
-            apply_lazy(u, f);
-            return;
-        }
-        push(u);
-        const int left_cnt = cnt(nodes[u].l);
-        if (l < left_cnt) {
-            apply_dfs(nodes[u].l, l, std::min(r, left_cnt), f);
-        }
-        if (l <= left_cnt && left_cnt < r) {
-            nodes[u].val = std::invoke(mapping, f, nodes[u].val);
-        }
-        if (r > left_cnt + 1) {
-            apply_dfs(nodes[u].r, std::max(0, l - left_cnt - 1), r - left_cnt - 1, f);
-        }
-        pull(u);
-    }
-
     template<class Key, class Compare>
     int lower_bound_subtree(int u, const Key &key, Compare &comp) const {
         int cur = u;
@@ -953,6 +869,14 @@ public:
         return get(p);
     }
 
+    [[nodiscard]] S front() const {
+        return get(0);
+    }
+
+    [[nodiscard]] S back() const {
+        return get(size() - 1);
+    }
+
     // 位置 p の要素を val に書き換え: 期待 O(log N)
     void set(int p, S val) {
         assert(0 <= p && p < size());
@@ -1055,28 +979,6 @@ public:
     // 列全体のモノイド積を取得: O(1)
     [[nodiscard]] S all_prod() const requires has_monoid {
         return root == -1 ? std::invoke(e) : nodes[root].acc;
-    }
-
-    // 位置 p の要素に作用 f を適用: 期待 O(log N)
-    void apply(int p, const F &f) requires has_lazy {
-        assert(0 <= p && p < size());
-        apply_dfs(root, p, p + 1, f);
-    }
-
-    // 区間 [l, r) に作用 f を一括適用: 期待 O(log N) (全区間は O(1))
-    void apply(int l, int r, const F &f) requires has_lazy {
-        assert(0 <= l && l <= r && r <= size());
-        if (l == r) return;
-        if (l == 0 && r == size()) {
-            apply_lazy(root, f);
-            return;
-        }
-        apply_dfs(root, l, r, f);
-    }
-
-    // 列全体に作用 f を適用: O(1)
-    void apply_all(const F &f) requires has_lazy {
-        apply_lazy(root, f);
     }
 
     // pred(prod(l, r)) == true かつ (r == size() || !pred(prod(l, r + 1))) となる r を返す: 期待 O(log N)
@@ -1233,5 +1135,238 @@ public:
             }
         }
         return res;
+    }
+};
+
+/**
+ * 常にソート順を維持する Implicit Treap (順序統計量・モノイド集約対応 multiset)
+ *
+ * すべての挿入・削除操作で Compare によるソート順を常に保ちます。
+ * - k 番目アクセス (get / operator[])、insert / insert_unique / erase_one / erase_all / erase_at、
+ *   lower_bound / upper_bound / contains / count をすべて期待 O(log N) で実行
+ * - op, e を指定すると、ソート済み列上の区間集約 (prod / all_prod) や二分探索 (max_right / min_left) も利用可能
+ */
+template<
+    class S,
+    class Compare = std::less<>,
+    auto op = detail::implicit_treap_default_tag{},
+    auto e = detail::implicit_treap_default_tag{}
+>
+struct sorted_implicit_treap {
+    static constexpr bool has_monoid = implicit_treap<S, op, e>::has_monoid;
+
+    static_assert(
+        Predicate<const Compare &, const S &, const S &>,
+        "sorted_implicit_treap: Compare must be invocable as bool(const S &, const S &)"
+    );
+
+private:
+    implicit_treap<S, op, e> tree;
+    [[no_unique_address]] Compare comp{};
+
+public:
+    sorted_implicit_treap() = default;
+
+    explicit sorted_implicit_treap(Compare c) : comp(std::move(c)) {
+    }
+
+    explicit sorted_implicit_treap(int n, const S &val, Compare c = {})
+        : tree(n, val), comp(std::move(c)) {
+    }
+
+    explicit sorted_implicit_treap(std::vector<S> v, Compare c = {})
+        : comp(std::move(c)) {
+        std::stable_sort(v.begin(), v.end(), comp);
+        tree = implicit_treap<S, op, e>(v);
+    }
+
+    [[nodiscard]] int size() const {
+        return tree.size();
+    }
+
+    [[nodiscard]] bool empty() const {
+        return tree.empty();
+    }
+
+    void reserve(std::size_t n) {
+        tree.reserve(n);
+    }
+
+    void clear() {
+        tree.clear();
+    }
+
+    // ソート順で p 番目の要素 (0-indexed) を取得: 期待 O(log N)
+    [[nodiscard]] S get(int p) const {
+        return tree.get(p);
+    }
+
+    [[nodiscard]] S operator[](int p) const {
+        return tree.get(p);
+    }
+
+    [[nodiscard]] S front() const {
+        return tree.front();
+    }
+
+    [[nodiscard]] S back() const {
+        return tree.back();
+    }
+
+    // ソート順を保つ位置に安定挿入し、挿入位置を返す: 期待 O(log N)
+    int insert(S val) {
+        const int pos = tree.upper_bound(val, comp);
+        tree.insert(pos, std::move(val));
+        return pos;
+    }
+
+    // 等価な要素が存在しない場合のみ挿入し、挿入されたかを返す: 期待 O(log N)
+    bool insert_unique(S val) {
+        const int pos = tree.lower_bound(val, comp);
+        if (pos < tree.size() && !std::invoke(comp, val, tree.get(pos))) {
+            return false;
+        }
+        tree.insert(pos, std::move(val));
+        return true;
+    }
+
+    // 複数要素をソート順を保って追加: 空なら O(|v| log |v|)、非空なら期待 O(|v| log(N + |v|))
+    void insert_range(const std::vector<S> &v) {
+        if (v.empty()) return;
+        if (tree.empty()) {
+            std::vector<S> sorted_v = v;
+            std::stable_sort(sorted_v.begin(), sorted_v.end(), comp);
+            tree = implicit_treap<S, op, e>(sorted_v);
+            return;
+        }
+        tree.reserve(static_cast<std::size_t>(tree.size()) + v.size());
+        for (const S &x : v) {
+            insert(x);
+        }
+    }
+
+    // key と等価な要素を 1 つ削除 (削除できたか返す): 期待 O(log N)
+    template<class Key = S>
+        requires (Predicate<const Compare &, const S &, const Key &> &&
+                  Predicate<const Compare &, const Key &, const S &>)
+    bool erase_one(const Key &key) {
+        const int pos = tree.lower_bound(key, comp);
+        if (pos == tree.size() || std::invoke(comp, key, tree.get(pos))) {
+            return false;
+        }
+        tree.erase(pos);
+        return true;
+    }
+
+    // key と等価な要素をすべて削除し、削除個数を返す: 期待 O(削除数 + log N)
+    template<class Key = S>
+        requires (Predicate<const Compare &, const S &, const Key &> &&
+                  Predicate<const Compare &, const Key &, const S &>)
+    int erase_all(const Key &key) {
+        const int l = tree.lower_bound(key, comp);
+        const int r = tree.upper_bound(key, comp);
+        tree.erase_range(l, r);
+        return r - l;
+    }
+
+    // ソート順で p 番目の要素を削除して返す: 期待 O(log N)
+    S erase_at(int p) {
+        return tree.erase(p);
+    }
+
+    // ソート順の区間 [l, r) を一括削除: 期待 O((r - l) + log N)
+    void erase_range(int l, int r) {
+        tree.erase_range(l, r);
+    }
+
+    S pop_front() {
+        return tree.pop_front();
+    }
+
+    S pop_back() {
+        return tree.pop_back();
+    }
+
+    // !comp(a[i], key) となる最小のインデックス (存在しなければ size()): 期待 O(log N)
+    template<class Key = S>
+        requires Predicate<const Compare &, const S &, const Key &>
+    [[nodiscard]] int lower_bound(const Key &key) const {
+        return tree.lower_bound(key, comp);
+    }
+
+    // 区間 [l, r) 内で !comp(a[i], key) となる最小のインデックス (存在しなければ r): 期待 O(log N)
+    template<class Key = S>
+        requires Predicate<const Compare &, const S &, const Key &>
+    [[nodiscard]] int lower_bound(int l, int r, const Key &key) const {
+        return tree.lower_bound(l, r, key, comp);
+    }
+
+    // comp(key, a[i]) となる最小のインデックス (存在しなければ size()): 期待 O(log N)
+    template<class Key = S>
+        requires Predicate<const Compare &, const Key &, const S &>
+    [[nodiscard]] int upper_bound(const Key &key) const {
+        return tree.upper_bound(key, comp);
+    }
+
+    // 区間 [l, r) 内で comp(key, a[i]) となる最小のインデックス (存在しなければ r): 期待 O(log N)
+    template<class Key = S>
+        requires Predicate<const Compare &, const Key &, const S &>
+    [[nodiscard]] int upper_bound(int l, int r, const Key &key) const {
+        return tree.upper_bound(l, r, key, comp);
+    }
+
+    // key と等価な要素が含まれるか判定: 期待 O(log N)
+    template<class Key = S>
+        requires (Predicate<const Compare &, const S &, const Key &> &&
+                  Predicate<const Compare &, const Key &, const S &>)
+    [[nodiscard]] bool contains(const Key &key) const {
+        const int pos = tree.lower_bound(key, comp);
+        return pos < tree.size() && !std::invoke(comp, key, tree.get(pos));
+    }
+
+    // key と等価な要素の個数を返す: 期待 O(log N)
+    template<class Key = S>
+        requires (Predicate<const Compare &, const S &, const Key &> &&
+                  Predicate<const Compare &, const Key &, const S &>)
+    [[nodiscard]] int count(const Key &key) const {
+        return tree.upper_bound(key, comp) - tree.lower_bound(key, comp);
+    }
+
+    // ソート順の区間 [l, r) のモノイド積を取得: 期待 O(log N)
+    [[nodiscard]] S prod(int l, int r) const requires has_monoid {
+        return tree.prod(l, r);
+    }
+
+    // 全要素のモノイド積を取得: O(1)
+    [[nodiscard]] S all_prod() const requires has_monoid {
+        return tree.all_prod();
+    }
+
+    template<class Pred>
+        requires (has_monoid && Predicate<Pred &, S>)
+    [[nodiscard]] int max_right(int l, Pred &&pred) const {
+        return tree.max_right(l, std::forward<Pred>(pred));
+    }
+
+    template<auto pred>
+        requires (has_monoid && Predicate<decltype(pred), S>)
+    [[nodiscard]] int max_right(int l) const {
+        return tree.template max_right<pred>(l);
+    }
+
+    template<class Pred>
+        requires (has_monoid && Predicate<Pred &, S>)
+    [[nodiscard]] int min_left(int r, Pred &&pred) const {
+        return tree.min_left(r, std::forward<Pred>(pred));
+    }
+
+    template<auto pred>
+        requires (has_monoid && Predicate<decltype(pred), S>)
+    [[nodiscard]] int min_left(int r) const {
+        return tree.template min_left<pred>(r);
+    }
+
+    [[nodiscard]] std::vector<S> to_vector() const {
+        return tree.to_vector();
     }
 };

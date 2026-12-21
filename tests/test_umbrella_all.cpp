@@ -28,6 +28,9 @@ TEST(UmbrellaAllTest, AllHeadersComposeCleanly) {
     tr.reverse();
     EXPECT_EQ(tr.to_vector(), (std::vector<int>{3, 2, 1}));
 
+    sorted_implicit_treap<int> st(std::vector<int>{3, 1, 2});
+    EXPECT_EQ(st.to_vector(), (std::vector<int>{1, 2, 3}));
+
     EXPECT_EQ(enumerate_divisors(12), (std::vector<int>{1, 2, 3, 4, 6, 12}));
 }
 

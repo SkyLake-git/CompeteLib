@@ -429,23 +429,12 @@ TEST(ImplicitTreapTest, NonDefaultConstructibleMonoid) {
     EXPECT_EQ(tr.get(1).x, 5);
 }
 
-TEST(ImplicitTreapTest, NonCommutativeMonoidAndLazyShiftWithReverse) {
-    // String concatenation (non-commutative) + Caesar shift lazy action + reverse
+TEST(ImplicitTreapTest, NonCommutativeMonoidWithReverseStress) {
+    // String concatenation (non-commutative) + reverse / rotate / insert / erase / set
     constexpr auto op = [](const std::string &a, const std::string &b) { return a + b; };
     constexpr auto e = []() { return std::string{}; };
-    constexpr auto mapping = [](int shift, std::string s) {
-        shift = ((shift % 26) + 26) % 26;
-        for (char &c : s) {
-            c = static_cast<char>('a' + (c - 'a' + shift) % 26);
-        }
-        return s;
-    };
-    constexpr auto composition = [](int newer, int older) {
-        return (newer + older) % 26;
-    };
-    constexpr auto id = []() { return 0; };
 
-    using Treap = implicit_treap<std::string, op, e, int, mapping, composition, id>;
+    using Treap = implicit_treap<std::string, op, e>;
 
     std::mt19937 rng(777);
     std::vector<char> ref{'a', 'b', 'c', 'd', 'e', 'f'};
@@ -461,7 +450,7 @@ TEST(ImplicitTreapTest, NonCommutativeMonoidAndLazyShiftWithReverse) {
 
     for (int step = 0; step < 500; ++step) {
         const int n = static_cast<int>(ref.size());
-        const int kind = static_cast<int>(rng() % 9);
+        const int kind = static_cast<int>(rng() % 6);
         if (kind == 0 || n == 0) {
             const int p = static_cast<int>(rng() % (n + 1));
             const char c = static_cast<char>('a' + (rng() % 26));
@@ -481,26 +470,11 @@ TEST(ImplicitTreapTest, NonCommutativeMonoidAndLazyShiftWithReverse) {
             tr.reverse();
             std::reverse(ref.begin(), ref.end());
         } else if (kind == 4) {
-            int l = static_cast<int>(rng() % (n + 1));
-            int r = static_cast<int>(rng() % (n + 1));
-            if (l > r) std::swap(l, r);
-            const int shift = static_cast<int>(rng() % 26);
-            tr.apply(l, r, shift);
-            for (int i = l; i < r; ++i) {
-                ref[i] = static_cast<char>('a' + (ref[i] - 'a' + shift) % 26);
-            }
-        } else if (kind == 5) {
-            const int shift = static_cast<int>(rng() % 26);
-            tr.apply_all(shift);
-            for (char &c : ref) {
-                c = static_cast<char>('a' + (c - 'a' + shift) % 26);
-            }
-        } else if (kind == 6) {
             const int p = static_cast<int>(rng() % n);
             const char c = static_cast<char>('a' + (rng() % 26));
             tr.set(p, std::string(1, c));
             ref[p] = c;
-        } else if (kind == 7) {
+        } else {
             std::array<int, 3> pts{
                 static_cast<int>(rng() % (n + 1)),
                 static_cast<int>(rng() % (n + 1)),
@@ -509,15 +483,12 @@ TEST(ImplicitTreapTest, NonCommutativeMonoidAndLazyShiftWithReverse) {
             std::sort(pts.begin(), pts.end());
             tr.rotate(pts[0], pts[1], pts[2]);
             std::rotate(ref.begin() + pts[0], ref.begin() + pts[1], ref.begin() + pts[2]);
-        } else {
-            const int p = static_cast<int>(rng() % n);
-            const int shift = static_cast<int>(rng() % 26);
-            tr.apply(p, shift);
-            ref[p] = static_cast<char>('a' + (ref[p] - 'a' + shift) % 26);
         }
 
         const int nn = static_cast<int>(ref.size());
         EXPECT_EQ(tr.all_prod(), ref_prod(0, nn));
+        EXPECT_EQ(tr.front(), std::string(1, ref.front()));
+        EXPECT_EQ(tr.back(), std::string(1, ref.back()));
         int l = static_cast<int>(rng() % (nn + 1));
         int r = static_cast<int>(rng() % (nn + 1));
         if (l > r) std::swap(l, r);
@@ -525,168 +496,37 @@ TEST(ImplicitTreapTest, NonCommutativeMonoidAndLazyShiftWithReverse) {
     }
 }
 
-TEST(ImplicitTreapTest, DynamicSequenceRangeAffineRangeSum) {
-    // Library Checker: Dynamic Sequence Range Affine Range Sum (mod 998244353)
-    constexpr long long MOD = 998244353;
-    struct S {
-        long long sum;
-        int len;
-    };
-    struct F {
-        long long b;
-        long long c;
-    }; // intentionally no operator==
-
-    constexpr auto op = [](S x, S y) -> S {
-        return {(x.sum + y.sum) % MOD, x.len + y.len};
-    };
-    constexpr auto e = []() -> S { return {0, 0}; };
-    constexpr auto mapping = [](F f, S x) -> S {
-        return {(f.b * x.sum + f.c * x.len) % MOD, x.len};
-    };
-    constexpr auto composition = [](F newer, F older) -> F {
-        return {(newer.b * older.b) % MOD, (newer.b * older.c + newer.c) % MOD};
-    };
-    constexpr auto id = []() -> F { return {1, 0}; };
-
-    using Treap = implicit_treap<S, op, e, F, mapping, composition, id>;
-
-    std::mt19937_64 rng(998244353);
-    std::vector<long long> ref;
-    std::vector<S> init;
-    for (int i = 0; i < 30; ++i) {
-        const long long v = static_cast<long long>(rng() % MOD);
-        ref.push_back(v);
-        init.push_back({v, 1});
-    }
-    Treap tr(init);
-
-    for (int q = 0; q < 1000; ++q) {
-        const int n = static_cast<int>(ref.size());
-        const int type = static_cast<int>(rng() % 7);
-        if (type == 0 || n == 0) {
-            const int p = static_cast<int>(rng() % (n + 1));
-            const long long x = static_cast<long long>(rng() % MOD);
-            tr.insert(p, {x, 1});
-            ref.insert(ref.begin() + p, x);
-        } else if (type == 1 && n > 0) {
-            const int p = static_cast<int>(rng() % n);
-            const S erased = tr.erase(p);
-            EXPECT_EQ(erased.sum, ref[p]);
-            EXPECT_EQ(erased.len, 1);
-            ref.erase(ref.begin() + p);
-        } else if (type == 2) {
-            int l = static_cast<int>(rng() % (n + 1));
-            int r = static_cast<int>(rng() % (n + 1));
-            if (l > r) std::swap(l, r);
-            tr.reverse(l, r);
-            std::reverse(ref.begin() + l, ref.begin() + r);
-        } else if (type == 3) {
-            int l = static_cast<int>(rng() % (n + 1));
-            int r = static_cast<int>(rng() % (n + 1));
-            if (l > r) std::swap(l, r);
-            const long long b = static_cast<long long>(rng() % MOD);
-            const long long c = static_cast<long long>(rng() % MOD);
-            tr.apply(l, r, {b, c});
-            for (int i = l; i < r; ++i) {
-                ref[i] = (b * ref[i] + c) % MOD;
-            }
-        } else if (type == 4) {
-            int l = static_cast<int>(rng() % (n + 1));
-            int r = static_cast<int>(rng() % (n + 1));
-            if (l > r) std::swap(l, r);
-            long long expected = 0;
-            for (int i = l; i < r; ++i) expected = (expected + ref[i]) % MOD;
-            const S got = tr.prod(l, r);
-            EXPECT_EQ(got.sum, expected);
-            EXPECT_EQ(got.len, r - l);
-        } else if (type == 5) {
-            const int p = static_cast<int>(rng() % n);
-            const long long x = static_cast<long long>(rng() % MOD);
-            tr.set(p, {x, 1});
-            ref[p] = x;
-        } else {
-            const int p = static_cast<int>(rng() % n);
-            EXPECT_EQ(tr.get(p).sum, ref[p]);
-        }
-    }
-
-    const auto dumped = tr.to_vector();
-    ASSERT_EQ(dumped.size(), ref.size());
-    for (std::size_t i = 0; i < ref.size(); ++i) {
-        EXPECT_EQ(dumped[i].sum, ref[i]);
-        EXPECT_EQ(dumped[i].len, 1);
-    }
-}
-
-TEST(ImplicitTreapTest, RangeAssignZeroAndOverwriteOrder) {
-    // Verify has_lazy_tag works properly when assigning 0 (no sentinel collision)
-    struct S {
-        long long sum;
-        int len;
-    };
-    constexpr auto op = [](S a, S b) -> S { return {a.sum + b.sum, a.len + b.len}; };
-    constexpr auto e = []() -> S { return {0, 0}; };
-    constexpr auto mapping = [](std::optional<long long> f, S x) -> S {
-        return f ? S{*f * x.len, x.len} : x;
-    };
-    constexpr auto composition = [](std::optional<long long> newer, std::optional<long long> older) {
-        return newer ? newer : older;
-    };
-    constexpr auto id = []() -> std::optional<long long> { return std::nullopt; };
-
-    implicit_treap<S, op, e, std::optional<long long>, mapping, composition, id> tr(
-        std::vector<S>{{1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 1}}
-    );
-    tr.apply(1, 4, 10LL);
-    EXPECT_EQ(tr.all_prod().sum, 1 + 10 + 10 + 10 + 5);
-    tr.apply(2, 5, 0LL);
-    EXPECT_EQ(tr.all_prod().sum, 1 + 10 + 0 + 0 + 0);
-    tr.reverse(0, 3); // 0, 10, 1, 0, 0
-    EXPECT_EQ(tr.prod(0, 2).sum, 10);
-    EXPECT_EQ(tr.prod(1, 4).sum, 11);
-}
-
 static bool pred_sum_le_10(long long s) {
     return s <= 10;
 }
 
 TEST(ImplicitTreapTest, BinarySearchMaxRightAndMinLeft) {
-    struct S {
-        long long sum;
-        int len;
-    };
-    constexpr auto op = [](S a, S b) -> S { return {a.sum + b.sum, a.len + b.len}; };
-    constexpr auto e = []() -> S { return {0, 0}; };
-    constexpr auto mapping = [](long long f, S x) -> S { return {x.sum + f * x.len, x.len}; };
-    constexpr auto composition = [](long long f, long long g) -> long long { return f + g; };
-    constexpr auto id = []() -> long long { return 0; };
-
-    // First test template-argument overload max_right<pred> / min_left<pred>
     constexpr auto sum_op = [](long long a, long long b) { return a + b; };
     constexpr auto sum_e = []() { return 0LL; };
+
+    // Template-argument overload max_right<pred> / min_left<pred>
     implicit_treap<long long, sum_op, sum_e> simple_tr(std::vector<long long>{3, 4, 5, 2, 1});
     EXPECT_EQ(simple_tr.max_right<pred_sum_le_10>(0), 2); // 3+4=7 <= 10, 3+4+5=12 > 10
     EXPECT_EQ(simple_tr.min_left<pred_sum_le_10>(5), 2);  // 5+2+1=8 <= 10, 4+5+2+1=12 > 10
 
-    // Randomized stress of max_right and min_left with lazy add, reverse, insert, erase
-    implicit_treap<S, op, e, long long, mapping, composition, id> tr;
+    // Randomized stress of max_right and min_left with reverse, insert, erase, set
+    implicit_treap<long long, sum_op, sum_e> tr;
     std::vector<long long> ref;
     std::mt19937 rng(314159);
 
     for (int i = 0; i < 25; ++i) {
         const long long v = static_cast<long long>(rng() % 10);
-        tr.push_back({v, 1});
+        tr.push_back(v);
         ref.push_back(v);
     }
 
     for (int step = 0; step < 200; ++step) {
         const int n = static_cast<int>(ref.size());
-        const int kind = static_cast<int>(rng() % 5);
+        const int kind = static_cast<int>(rng() % 4);
         if (kind == 0) {
             const int p = static_cast<int>(rng() % (n + 1));
             const long long v = static_cast<long long>(rng() % 10);
-            tr.insert(p, {v, 1});
+            tr.insert(p, v);
             ref.insert(ref.begin() + p, v);
         } else if (kind == 1 && n > 5) {
             const int p = static_cast<int>(rng() % n);
@@ -698,17 +538,10 @@ TEST(ImplicitTreapTest, BinarySearchMaxRightAndMinLeft) {
             if (l > r) std::swap(l, r);
             tr.reverse(l, r);
             std::reverse(ref.begin() + l, ref.begin() + r);
-        } else if (kind == 3) {
-            int l = static_cast<int>(rng() % (n + 1));
-            int r = static_cast<int>(rng() % (n + 1));
-            if (l > r) std::swap(l, r);
-            const long long add = static_cast<long long>(rng() % 5);
-            tr.apply(l, r, add);
-            for (int i = l; i < r; ++i) ref[i] += add;
         } else {
             const int p = static_cast<int>(rng() % n);
             const long long v = static_cast<long long>(rng() % 10);
-            tr.set(p, {v, 1});
+            tr.set(p, v);
             ref[p] = v;
         }
 
@@ -723,7 +556,7 @@ TEST(ImplicitTreapTest, BinarySearchMaxRightAndMinLeft) {
                 acc_r += ref[exp_r];
                 ++exp_r;
             }
-            EXPECT_EQ(tr.max_right(idx, [&](S x) { return x.sum <= limit; }), exp_r);
+            EXPECT_EQ(tr.max_right(idx, [&](long long x) { return x <= limit; }), exp_r);
 
             int exp_l = idx;
             long long acc_l = 0;
@@ -731,7 +564,7 @@ TEST(ImplicitTreapTest, BinarySearchMaxRightAndMinLeft) {
                 --exp_l;
                 acc_l += ref[exp_l];
             }
-            EXPECT_EQ(tr.min_left(idx, [&](S x) { return x.sum <= limit; }), exp_l);
+            EXPECT_EQ(tr.min_left(idx, [&](long long x) { return x <= limit; }), exp_l);
         }
     }
 }
@@ -828,82 +661,188 @@ TEST(ImplicitTreapTest, LowerBoundAndUpperBoundBasicAndRange) {
     EXPECT_EQ(items.upper_bound(20LL, [](long long k, const Item &a) { return k < a.key; }), 3);
 }
 
-TEST(ImplicitTreapTest, LowerAndUpperBoundWithLazyAddAndReverseStress) {
-    // Ordered multiset with uniform lazy shift (+d) and full-sequence reverse (ascending <-> descending)
-    struct S {
-        long long val;
-        int len;
+TEST(SortedImplicitTreapTest, BasicOperationsAndStability) {
+    sorted_implicit_treap<int> empty_st;
+    EXPECT_TRUE(empty_st.empty());
+    EXPECT_EQ(empty_st.size(), 0);
+    EXPECT_FALSE(empty_st.contains(10));
+    EXPECT_EQ(empty_st.count(10), 0);
+    EXPECT_FALSE(empty_st.erase_one(10));
+    EXPECT_EQ(empty_st.erase_all(10), 0);
+    EXPECT_EQ(empty_st.lower_bound(10), 0);
+    EXPECT_EQ(empty_st.upper_bound(10), 0);
+
+    // Unsorted vector input is automatically sorted
+    sorted_implicit_treap<int> st(std::vector<int>{30, 10, 20, 10, 40});
+    EXPECT_EQ(st.to_vector(), (std::vector<int>{10, 10, 20, 30, 40}));
+    EXPECT_EQ(st.front(), 10);
+    EXPECT_EQ(st.back(), 40);
+    EXPECT_TRUE(st.contains(20));
+    EXPECT_FALSE(st.contains(25));
+    EXPECT_EQ(st.count(10), 2);
+    EXPECT_EQ(st.lower_bound(10), 0);
+    EXPECT_EQ(st.upper_bound(10), 2);
+    EXPECT_EQ(st.lower_bound(1, 4, 20), 2);
+    EXPECT_EQ(st.upper_bound(1, 4, 20), 3);
+
+    // insert / insert_unique / insert_range
+    EXPECT_EQ(st.insert(20), 3);
+    EXPECT_EQ(st.to_vector(), (std::vector<int>{10, 10, 20, 20, 30, 40}));
+    EXPECT_FALSE(st.insert_unique(20));
+    EXPECT_TRUE(st.insert_unique(25));
+    EXPECT_EQ(st.to_vector(), (std::vector<int>{10, 10, 20, 20, 25, 30, 40}));
+
+    st.insert_range({5, 20, 50});
+    EXPECT_EQ(st.to_vector(), (std::vector<int>{5, 10, 10, 20, 20, 20, 25, 30, 40, 50}));
+
+    // erase_one / erase_all / erase_at / pop_front / pop_back / erase_range
+    EXPECT_TRUE(st.erase_one(10));
+    EXPECT_EQ(st.count(10), 1);
+    EXPECT_EQ(st.erase_all(20), 3);
+    EXPECT_FALSE(st.contains(20));
+    EXPECT_EQ(st.erase_all(999), 0);
+    EXPECT_EQ(st.pop_front(), 5);
+    EXPECT_EQ(st.pop_back(), 50);
+    EXPECT_EQ(st.to_vector(), (std::vector<int>{10, 25, 30, 40}));
+    EXPECT_EQ(st.erase_at(1), 25);
+    st.erase_range(1, 3);
+    EXPECT_EQ(st.to_vector(), (std::vector<int>{10}));
+
+    // Stability for equal keys
+    struct Entry {
+        int key;
+        int order;
     };
-    constexpr auto op = [](S a, S b) -> S { return {a.val + b.val, a.len + b.len}; };
-    constexpr auto e = []() -> S { return {0, 0}; };
-    constexpr auto mapping = [](long long d, S x) -> S { return {x.val + d * x.len, x.len}; };
-    constexpr auto composition = [](long long f, long long g) -> long long { return f + g; };
-    constexpr auto id = []() -> long long { return 0; };
+    struct EntryCmp {
+        bool operator()(const Entry &a, const Entry &b) const { return a.key < b.key; }
+        bool operator()(const Entry &a, int k) const { return a.key < k; }
+        bool operator()(int k, const Entry &a) const { return k < a.key; }
+    };
+    sorted_implicit_treap<Entry, EntryCmp> entries(
+        std::vector<Entry>{{2, 1}, {1, 1}, {2, 2}, {1, 2}}
+    );
+    entries.insert({2, 3});
+    EXPECT_TRUE(entries.contains(2));
+    EXPECT_EQ(entries.count(2), 3);
+    const auto vec = entries.to_vector();
+    ASSERT_EQ(vec.size(), 5u);
+    EXPECT_EQ(vec[0].key, 1); EXPECT_EQ(vec[0].order, 1);
+    EXPECT_EQ(vec[1].key, 1); EXPECT_EQ(vec[1].order, 2);
+    EXPECT_EQ(vec[2].key, 2); EXPECT_EQ(vec[2].order, 1);
+    EXPECT_EQ(vec[3].key, 2); EXPECT_EQ(vec[3].order, 2);
+    EXPECT_EQ(vec[4].key, 2); EXPECT_EQ(vec[4].order, 3);
+    EXPECT_TRUE(entries.erase_one(2));
+    EXPECT_EQ(entries.count(2), 2);
+}
 
-    implicit_treap<S, op, e, long long, mapping, composition, id> tr;
+TEST(SortedImplicitTreapTest, CustomComparatorAndMonoidAggregation) {
+    constexpr auto sum_op = [](long long a, long long b) { return a + b; };
+    constexpr auto sum_e = []() { return 0LL; };
+
+    // Descending order with range sum
+    sorted_implicit_treap<long long, std::greater<>, sum_op, sum_e> desc(
+        std::vector<long long>{5, 1, 9, 3, 7}
+    );
+    EXPECT_EQ(desc.to_vector(), (std::vector<long long>{9, 7, 5, 3, 1}));
+    // Sum of top 3 elements
+    EXPECT_EQ(desc.prod(0, 3), 21);
+    EXPECT_EQ(desc.all_prod(), 25);
+    EXPECT_EQ(desc.max_right<pred_sum_le_10>(0), 1); // 9 <= 10, 9+7=16 > 10
+    EXPECT_EQ(desc.min_left<pred_sum_le_10>(5), 2);  // 5+3+1=9 <= 10, 7+5+3+1=16 > 10
+
+    // Ascending order with value-range sum via lower_bound / upper_bound
+    sorted_implicit_treap<long long, std::less<>, sum_op, sum_e> asc(
+        std::vector<long long>{10, 2, 8, 4, 6, 4}
+    );
+    const int l = asc.lower_bound(4);
+    const int r = asc.upper_bound(8);
+    EXPECT_EQ(asc.prod(l, r), 4 + 4 + 6 + 8);
+}
+
+TEST(SortedImplicitTreapTest, RandomizedStressAgainstSortedVector) {
+    constexpr auto sum_op = [](long long a, long long b) { return a + b; };
+    constexpr auto sum_e = []() { return 0LL; };
+
+    sorted_implicit_treap<long long, std::less<>, sum_op, sum_e> st;
     std::vector<long long> ref;
-    bool ascending = true;
-    std::mt19937 rng(123456);
+    std::mt19937 rng(20261221);
 
-    auto lb_cmp_asc = [](const S &a, long long k) { return a.val < k; };
-    auto ub_cmp_asc = [](long long k, const S &a) { return k < a.val; };
-    auto lb_cmp_desc = [](const S &a, long long k) { return a.val > k; };
-    auto ub_cmp_desc = [](long long k, const S &a) { return k > a.val; };
-
-    for (int step = 0; step < 600; ++step) {
+    for (int step = 0; step < 800; ++step) {
         const int n = static_cast<int>(ref.size());
-        const int kind = static_cast<int>(rng() % 5);
+        const int kind = static_cast<int>(rng() % 9);
         if (kind <= 1 || n == 0) {
-            const long long x = static_cast<long long>(rng() % 40) - 20;
-            const int pos = ascending ? tr.lower_bound(x, lb_cmp_asc) : tr.lower_bound(x, lb_cmp_desc);
-            const auto it = ascending
-                ? std::lower_bound(ref.begin(), ref.end(), x)
-                : std::lower_bound(ref.begin(), ref.end(), x, std::greater<>{});
-            ASSERT_EQ(pos, static_cast<int>(it - ref.begin()));
-            tr.insert(pos, {x, 1});
+            const long long x = static_cast<long long>(rng() % 30);
+            const auto it = std::upper_bound(ref.begin(), ref.end(), x);
+            const int expected_pos = static_cast<int>(it - ref.begin());
+            EXPECT_EQ(st.insert(x), expected_pos);
             ref.insert(it, x);
         } else if (kind == 2) {
-            const int p = static_cast<int>(rng() % n);
-            tr.erase(p);
-            ref.erase(ref.begin() + p);
+            const long long x = static_cast<long long>(rng() % 30);
+            const auto it = std::lower_bound(ref.begin(), ref.end(), x);
+            const bool exists = (it != ref.end() && *it == x);
+            EXPECT_EQ(st.insert_unique(x), !exists);
+            if (!exists) ref.insert(it, x);
         } else if (kind == 3) {
-            const long long delta = static_cast<long long>(rng() % 11) - 5;
-            tr.apply_all(delta);
-            for (long long &v : ref) v += delta;
-        } else {
-            tr.reverse();
-            std::reverse(ref.begin(), ref.end());
-            ascending = !ascending;
+            const long long x = static_cast<long long>(rng() % 30);
+            const auto it = std::lower_bound(ref.begin(), ref.end(), x);
+            const bool exists = (it != ref.end() && *it == x);
+            EXPECT_EQ(st.erase_one(x), exists);
+            if (exists) ref.erase(it);
+        } else if (kind == 4) {
+            const long long x = static_cast<long long>(rng() % 30);
+            const auto [first, last] = std::equal_range(ref.begin(), ref.end(), x);
+            const int expected_cnt = static_cast<int>(last - first);
+            EXPECT_EQ(st.erase_all(x), expected_cnt);
+            ref.erase(first, last);
+        } else if (kind == 5) {
+            const int p = static_cast<int>(rng() % n);
+            EXPECT_EQ(st.erase_at(p), ref[p]);
+            ref.erase(ref.begin() + p);
+        } else if (kind == 6) {
+            EXPECT_EQ(st.pop_front(), ref.front());
+            ref.erase(ref.begin());
+        } else if (kind == 7) {
+            EXPECT_EQ(st.pop_back(), ref.back());
+            ref.pop_back();
+        } else if (n < 60) {
+            const int len = static_cast<int>(rng() % 5);
+            std::vector<long long> chunk(static_cast<std::size_t>(len));
+            for (long long &v : chunk) v = static_cast<long long>(rng() % 30);
+            st.insert_range(chunk);
+            ref.insert(ref.end(), chunk.begin(), chunk.end());
+            std::sort(ref.begin(), ref.end());
         }
 
+        ASSERT_EQ(st.size(), static_cast<int>(ref.size()));
         const int nn = static_cast<int>(ref.size());
-        for (int trial = 0; trial < 3; ++trial) {
-            const long long q = static_cast<long long>(rng() % 60) - 30;
-            int l = static_cast<int>(rng() % (nn + 1));
-            int r = static_cast<int>(rng() % (nn + 1));
-            if (l > r) std::swap(l, r);
+        const long long q = static_cast<long long>(rng() % 35) - 2;
+        const auto lb = std::lower_bound(ref.begin(), ref.end(), q);
+        const auto ub = std::upper_bound(ref.begin(), ref.end(), q);
+        EXPECT_EQ(st.lower_bound(q), static_cast<int>(lb - ref.begin()));
+        EXPECT_EQ(st.upper_bound(q), static_cast<int>(ub - ref.begin()));
+        EXPECT_EQ(st.count(q), static_cast<int>(ub - lb));
+        EXPECT_EQ(st.contains(q), lb != ub);
 
-            if (ascending) {
-                EXPECT_EQ(tr.lower_bound(q, lb_cmp_asc),
-                          static_cast<int>(std::lower_bound(ref.begin(), ref.end(), q) - ref.begin()));
-                EXPECT_EQ(tr.upper_bound(q, ub_cmp_asc),
-                          static_cast<int>(std::upper_bound(ref.begin(), ref.end(), q) - ref.begin()));
-                EXPECT_EQ(tr.lower_bound(l, r, q, lb_cmp_asc),
-                          static_cast<int>(std::lower_bound(ref.begin() + l, ref.begin() + r, q) - ref.begin()));
-                EXPECT_EQ(tr.upper_bound(l, r, q, ub_cmp_asc),
-                          static_cast<int>(std::upper_bound(ref.begin() + l, ref.begin() + r, q) - ref.begin()));
-            } else {
-                EXPECT_EQ(tr.lower_bound(q, lb_cmp_desc),
-                          static_cast<int>(std::lower_bound(ref.begin(), ref.end(), q, std::greater<>{}) - ref.begin()));
-                EXPECT_EQ(tr.upper_bound(q, ub_cmp_desc),
-                          static_cast<int>(std::upper_bound(ref.begin(), ref.end(), q, std::greater<>{}) - ref.begin()));
-                EXPECT_EQ(tr.lower_bound(l, r, q, lb_cmp_desc),
-                          static_cast<int>(std::lower_bound(ref.begin() + l, ref.begin() + r, q, std::greater<>{}) - ref.begin()));
-                EXPECT_EQ(tr.upper_bound(l, r, q, ub_cmp_desc),
-                          static_cast<int>(std::upper_bound(ref.begin() + l, ref.begin() + r, q, std::greater<>{}) - ref.begin()));
+        int l = static_cast<int>(rng() % (nn + 1));
+        int r = static_cast<int>(rng() % (nn + 1));
+        if (l > r) std::swap(l, r);
+        long long exp_sum = 0;
+        for (int i = l; i < r; ++i) exp_sum += ref[i];
+        EXPECT_EQ(st.prod(l, r), exp_sum);
+
+        if (step % 20 == 0) {
+            EXPECT_EQ(st.to_vector(), ref);
+            const long long limit = static_cast<long long>(rng() % 100);
+            int exp_r = l;
+            long long acc = 0;
+            while (exp_r < nn && acc + ref[exp_r] <= limit) {
+                acc += ref[exp_r];
+                ++exp_r;
             }
+            EXPECT_EQ(st.max_right(l, [&](long long x) { return x <= limit; }), exp_r);
         }
     }
+    EXPECT_EQ(st.to_vector(), ref);
 }
 
 } // namespace
