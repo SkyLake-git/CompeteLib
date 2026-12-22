@@ -2,7 +2,7 @@
 using ll = long long;
 using ull = unsigned long long;
 using ld = long double;
-#if __has_include(<gmpxx.h>)
+#ifdef COMPETE_ATCODER
 #include <gmpxx.h>
 using bigint = mpz_class;
 using bigfloat = mpf_class;
