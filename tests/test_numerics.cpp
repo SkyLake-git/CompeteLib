@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+#include <cstdint>
+#include <limits>
+#include <type_traits>
 
 #include "numerics.hpp"
 
@@ -67,15 +70,97 @@ TEST(NumericsTest, SumSeq) {
     EXPECT_EQ(sum_seq(1LL, 1'000'000LL, 1'000'000LL), 500'000'500'000LL);
 }
 
-TEST(NumericsTest, PowInt) {
-    EXPECT_EQ(pow_int(2, 0), 1);
-    EXPECT_EQ(pow_int(0, 0), 1);
-    EXPECT_EQ(pow_int(0, 5), 0);
-    EXPECT_EQ(pow_int(2, 1), 2);
-    EXPECT_EQ(pow_int(2, 10), 1024);
-    EXPECT_EQ(pow_int(3LL, 15LL), 14348907LL);
-    EXPECT_EQ(pow_int(-2, 3), -8);
-    EXPECT_EQ(pow_int(-2, 4), 16);
+TEST(NumericsTest, Powi) {
+    static_assert(powi(2, 10) == 1024);
+    static_assert(powi(10LL, 18) == 1'000'000'000'000'000'000LL);
+
+    EXPECT_EQ(powi(2, 0), 1);
+    EXPECT_EQ(powi(0, 0), 1);
+    EXPECT_EQ(powi(0, 5), 0);
+    EXPECT_EQ(powi(2, 1), 2);
+    EXPECT_EQ(powi(2, 10), 1024);
+    EXPECT_EQ(powi(2, 30), 1073741824);
+    EXPECT_EQ(powi(3LL, 15LL), 14348907LL);
+    EXPECT_EQ(powi(2LL, 62), 1LL << 62);
+    EXPECT_EQ(powi(10LL, 18), 1'000'000'000'000'000'000LL);
+    EXPECT_EQ(powi(2ULL, 63U), 1ULL << 63);
+    EXPECT_EQ(powi(10ULL, 19), 10'000'000'000'000'000'000ULL);
+    EXPECT_EQ(powi<long long>(2, 40), 1LL << 40);
+    EXPECT_EQ(powi(-2, 3), -8);
+    EXPECT_EQ(powi(-2, 4), 16);
+    EXPECT_EQ(powi(-1, 0), 1);
+    EXPECT_EQ(powi(-1, 1), -1);
+    EXPECT_EQ(powi(1, 1'000'000'000), 1);
+
+    static_assert(std::is_same_v<decltype(powi(2LL, 10)), long long>);
+    static_assert(std::is_same_v<decltype(powi<long long>(2, 10)), long long>);
+}
+
+TEST(NumericsTest, Log2i) {
+    static_assert(log2i(1) == 0);
+    static_assert(log2i(1024) == 10);
+
+    EXPECT_EQ(log2i(1), 0);
+    EXPECT_EQ(log2i(2), 1);
+    EXPECT_EQ(log2i(3), 1);
+    EXPECT_EQ(log2i(4), 2);
+    EXPECT_EQ(log2i(7), 2);
+    EXPECT_EQ(log2i(8), 3);
+    EXPECT_EQ(log2i(1023), 9);
+    EXPECT_EQ(log2i(1024), 10);
+
+    EXPECT_EQ(log2i(static_cast<std::int8_t>(127)), 6);
+    EXPECT_EQ(log2i(static_cast<std::uint8_t>(255)), 7);
+    EXPECT_EQ(log2i(static_cast<short>(1000)), 9);
+    EXPECT_EQ(log2i(static_cast<unsigned short>(65535)), 15);
+    EXPECT_EQ(log2i(std::numeric_limits<int>::max()), 30);
+    EXPECT_EQ(log2i(std::numeric_limits<unsigned int>::max()), 31);
+    EXPECT_EQ(log2i((1LL << 62) - 1), 61);
+    EXPECT_EQ(log2i(1LL << 62), 62);
+    EXPECT_EQ(log2i(std::numeric_limits<long long>::max()), 62);
+    EXPECT_EQ(log2i(1ULL << 63), 63);
+    EXPECT_EQ(log2i(std::numeric_limits<unsigned long long>::max()), 63);
+}
+
+TEST(NumericsTest, Log10i) {
+    static_assert(log10i(1) == 0);
+    static_assert(log10i(1000) == 3);
+
+    EXPECT_EQ(log10i(1), 0);
+    EXPECT_EQ(log10i(9), 0);
+    EXPECT_EQ(log10i(10), 1);
+    EXPECT_EQ(log10i(99), 1);
+    EXPECT_EQ(log10i(100), 2);
+    EXPECT_EQ(log10i(999), 2);
+    EXPECT_EQ(log10i(1000), 3);
+
+    EXPECT_EQ(log10i(static_cast<std::int8_t>(99)), 1);
+    EXPECT_EQ(log10i(static_cast<std::int8_t>(100)), 2);
+    EXPECT_EQ(log10i(static_cast<std::uint8_t>(255)), 2);
+    EXPECT_EQ(log10i(static_cast<short>(9999)), 3);
+    EXPECT_EQ(log10i(static_cast<unsigned short>(10000)), 4);
+    EXPECT_EQ(log10i(999'999'999), 8);
+    EXPECT_EQ(log10i(1'000'000'000), 9);
+    EXPECT_EQ(log10i(std::numeric_limits<int>::max()), 9);
+    EXPECT_EQ(log10i(std::numeric_limits<unsigned int>::max()), 9);
+
+    for (int k = 0; k <= 18; ++k) {
+        long long p = powi(10LL, k);
+        EXPECT_EQ(log10i(p), k);
+        if (p > 1) {
+            EXPECT_EQ(log10i(p - 1), k - 1);
+        }
+    }
+    EXPECT_EQ(log10i(std::numeric_limits<long long>::max()), 18);
+
+    for (int k = 0; k <= 19; ++k) {
+        unsigned long long p = powi(10ULL, k);
+        EXPECT_EQ(log10i(p), k);
+        if (p > 1) {
+            EXPECT_EQ(log10i(p - 1), k - 1);
+        }
+    }
+    EXPECT_EQ(log10i(std::numeric_limits<unsigned long long>::max()), 19);
 }
 
 TEST(NumericsTest, CeilDiv) {
