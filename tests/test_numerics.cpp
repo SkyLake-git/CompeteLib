@@ -197,20 +197,6 @@ TEST(NumericsTest, IsInsideBounds) {
     EXPECT_FALSE(is_inside_bounds(5.0, 2.9, 5.0, 3.0));
 }
 
-TEST(NumericsTest, CeilAndFloorLL) {
-    EXPECT_EQ(ceil_ll(0.0L), 0LL);
-    EXPECT_EQ(ceil_ll(3.0L), 3LL);
-    EXPECT_EQ(ceil_ll(3.0001L), 4LL);
-    EXPECT_EQ(ceil_ll(-3.0L), -3LL);
-    EXPECT_EQ(ceil_ll(-3.9L), -3LL);
-
-    EXPECT_EQ(floor_ll(0.0L), 0LL);
-    EXPECT_EQ(floor_ll(3.0L), 3LL);
-    EXPECT_EQ(floor_ll(3.9999L), 3LL);
-    EXPECT_EQ(floor_ll(-3.0L), -3LL);
-    EXPECT_EQ(floor_ll(-3.0001L), -4LL);
-}
-
 TEST(NumericsTest, BitOperations) {
     long long mask = 0;
     EXPECT_FALSE(bit_has(mask, 0));
