@@ -27,10 +27,10 @@ struct AddState : abstract_sequential_state<int> {
         return true;
     }
 
-    std::generator<int> expand() const override {
-        if (steps >= max_steps) co_return;
+    void expand(emitter emit) const override {
+        if (steps >= max_steps) return;
         for (int op: choices) {
-            co_yield op;
+            emit(op);
         }
     }
 
@@ -52,9 +52,50 @@ struct NotAState {
     using operation_type = int;
 };
 
+struct MissingExpandState : abstract_sequential_state<int> {
+    bool next(const int &) override { return true; }
+    long long calculate_next_score(const int &) const override { return 0; }
+};
+
+struct StructOp {
+    int delta{};
+    int tag{};
+};
+
+struct StructOpState : abstract_sequential_state<StructOp> {
+    int sum = 0;
+    int last_tag = -1;
+    bool use_hash = false;
+    std::vector<StructOp> choices;
+
+    bool next(const StructOp &op) override {
+        if (op.delta < 0) return false;
+        sum += op.delta;
+        last_tag = op.tag;
+        return true;
+    }
+
+    void expand(emitter emit) const override {
+        for (const auto &op: choices) {
+            emit({op.delta, op.tag});
+        }
+    }
+
+    long long calculate_next_score(const StructOp &op) const override {
+        return static_cast<long long>(sum + std::abs(op.delta));
+    }
+
+    std::optional<unsigned long long> next_hash(const StructOp &op) const override {
+        if (!use_hash) return std::nullopt;
+        return static_cast<unsigned long long>(sum + op.delta + 10000);
+    }
+};
+
 TEST(MetaHeuristicsTest, SequentialStateConcept) {
     static_assert(SequentialState<AddState>);
+    static_assert(SequentialState<StructOpState>);
     static_assert(!SequentialState<NotAState>);
+    static_assert(!SequentialState<MissingExpandState>);
     static_assert(!SequentialState<int>);
     SUCCEED();
 }
@@ -183,6 +224,53 @@ TEST(MetaHeuristicsTest, BeamSearchEmptyExpansionStops) {
     auto [best, advanced] = bs.next();
     EXPECT_FALSE(advanced);
     EXPECT_EQ(best.sum, 0);
+}
+
+TEST(MetaHeuristicsTest, BeamSearchFallbackHeapAndLargeSeen) {
+    // Force fallback from nth_element (first_k = 2 * beam_width = 4) into make_heap
+    // by having top candidates rejected or deduplicated, while checking exact tie-break order.
+    StructOpState origin;
+    origin.use_hash = true;
+    origin.choices = {
+        {-100, 0}, // rejected (score 100)
+        {-90, 1},  // rejected (score 90)
+        {50, 2},   // accepted #1 (score 50, tag 2)
+        {50, 3},   // duplicate hash of 50
+        {50, 4},   // duplicate hash of 50
+        {-80, 5},  // rejected (score 80)
+        {30, 6},   // accepted #2 (score 30, tag 6, earlier order than tag 7)
+        {30, 7},   // duplicate hash of 30
+        {10, 8},
+    };
+    beam_search<StructOpState> bs(origin, 2);
+    EXPECT_TRUE(bs.step());
+    ASSERT_EQ(bs.beam.size(), 2u);
+    EXPECT_EQ(bs.beam[0].sum, 50);
+    EXPECT_EQ(bs.beam[0].last_tag, 2);
+    EXPECT_EQ(bs.beam[1].sum, 30);
+    EXPECT_EQ(bs.beam[1].last_tag, 6);
+
+    // Spill flat seen_vec_ (> 64) into unordered_set seen_set_
+    StructOpState large_origin;
+    large_origin.use_hash = true;
+    for (int i = 0; i < 100; ++i) {
+        large_origin.choices.push_back({i, i});
+        large_origin.choices.push_back({i, i + 1000}); // duplicate hash
+    }
+    beam_search<StructOpState> large_bs(large_origin, 80);
+    EXPECT_TRUE(large_bs.step());
+    ASSERT_EQ(large_bs.beam.size(), 80u);
+    EXPECT_EQ(large_bs.beam[0].sum, 99);
+    EXPECT_EQ(large_bs.beam[0].last_tag, 99);
+    EXPECT_EQ(large_bs.beam[79].sum, 20);
+    EXPECT_EQ(large_bs.beam[79].last_tag, 20);
+}
+
+TEST(MetaHeuristicsTest, BeamSearchZeroWidthReturnsFalse) {
+    AddState origin;
+    beam_search<AddState> bs(origin, 0);
+    EXPECT_FALSE(bs.step());
+    EXPECT_EQ(bs.beam.size(), 1u);
 }
 
 } // namespace
