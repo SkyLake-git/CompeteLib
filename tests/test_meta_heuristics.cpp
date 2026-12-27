@@ -132,7 +132,7 @@ TEST(MetaHeuristicsTest, BeamSearchOptimizationAndTerminals) {
     ASSERT_EQ(bs.beam.size(), 2u);
     EXPECT_EQ(bs.beam[0].sum, 5);
     EXPECT_EQ(bs.beam[1].sum, 3);
-    EXPECT_TRUE(bs.terminals.empty());
+    EXPECT_FALSE(bs.beam[0].is_terminal());
 
     // Step 2: top-2 from {6,10,8,7} U {4,8,6,5} are 10 (5+5) and 8 (5+3, earlier order than 3+5)
     auto [best2, advanced2] = bs.next();
@@ -143,10 +143,18 @@ TEST(MetaHeuristicsTest, BeamSearchOptimizationAndTerminals) {
     EXPECT_EQ(bs.beam[1].sum, 8);
     EXPECT_EQ(bs.beam[1].history, (std::vector<int>{5, 3})); // earlier order tie-break
 
-    // Step 3: all expanded states reach steps == max_steps (terminal), so composited_beam is empty -> step returns false
+    // Step 3: states reach steps == max_steps (terminal) and remain accessible in beam
+    auto [best3, advanced3] = bs.next();
+    EXPECT_TRUE(advanced3);
+    EXPECT_TRUE(best3.is_terminal());
+    EXPECT_EQ(best3.sum, 15);
+    ASSERT_EQ(bs.beam.size(), 2u);
+    EXPECT_TRUE(bs.beam[0].is_terminal());
+    EXPECT_TRUE(bs.beam[1].is_terminal());
+
+    // Step 4: all states in beam are terminal, so step stops without expanding further
     EXPECT_FALSE(bs.step());
-    ASSERT_FALSE(bs.terminals.empty());
-    EXPECT_EQ(bs.terminals[0].sum, 15);
+    EXPECT_EQ(bs.beam[0].sum, 15);
     EXPECT_EQ(bs.bs_analytics.iterations, 3);
     EXPECT_GT(bs.bs_analytics.accepted, 0);
 }

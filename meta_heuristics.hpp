@@ -153,7 +153,6 @@ protected:
 public:
     int beam_width{};
     std::vector<T> beam{};
-    std::vector<T> terminals{};
     analytics bs_analytics{};
     bool analytics_enabled{};
 
@@ -166,6 +165,9 @@ public:
         std::vector<candidate> next_beam;
         std::size_t order = 0;
         for (int i = 0; i < static_cast<int>(beam.size()); ++i) {
+            if (beam[i].is_terminal()) {
+                continue;
+            }
             for (auto &&next_op: beam[i].expand()) {
                 const long long score = beam[i].calculate_next_score(next_op);
                 const std::optional<unsigned long long> hash = beam[i].next_hash(next_op);
@@ -204,10 +206,6 @@ public:
             }
             if (analytics_enabled) {
                 ++bs_analytics.accepted;
-            }
-            if (new_state.is_terminal()) {
-                terminals.push_back(std::move(new_state));
-                continue;
             }
             composited_beam.push_back(std::move(new_state));
         }
