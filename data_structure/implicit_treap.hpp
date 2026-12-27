@@ -1,12 +1,17 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <compare>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iosfwd>
 #include <iterator>
+#include <optional>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "../typings.hpp"
@@ -239,7 +244,7 @@ private:
         return tree_root;
     }
 
-    void set_dfs(int u, int p, S val) {
+    void set_dfs(int u, int p, S val) requires has_monoid {
         push(u);
         const int left_cnt = cnt(nodes[u].l);
         if (p < left_cnt) {
@@ -248,6 +253,20 @@ private:
             nodes[u].val = std::move(val);
         } else {
             set_dfs(nodes[u].r, p - left_cnt - 1, std::move(val));
+        }
+        pull(u);
+    }
+
+    template<class Fn>
+    void update_dfs(int u, int p, Fn &fn) requires has_monoid {
+        push(u);
+        const int left_cnt = cnt(nodes[u].l);
+        if (p < left_cnt) {
+            update_dfs(nodes[u].l, p, fn);
+        } else if (p == left_cnt) {
+            std::invoke(fn, nodes[u].val);
+        } else {
+            update_dfs(nodes[u].r, p - left_cnt - 1, fn);
         }
         pull(u);
     }
@@ -325,7 +344,7 @@ private:
         return res;
     }
 
-    const S &get_ref(int p) const {
+    int find_node(int p) const {
         assert(0 <= p && p < size());
         int cur = root;
         while (true) {
@@ -334,7 +353,7 @@ private:
             if (p < left_cnt) {
                 cur = nodes[cur].l;
             } else if (p == left_cnt) {
-                return nodes[cur].val;
+                return cur;
             } else {
                 p -= left_cnt + 1;
                 cur = nodes[cur].r;
@@ -342,8 +361,385 @@ private:
         }
     }
 
+    const S &get_ref(int p) const {
+        return nodes[find_node(p)].val;
+    }
+
+    S &get_mut_ref(int p) requires (!has_monoid) {
+        return nodes[find_node(p)].val;
+    }
+
 public:
+    struct arrow_proxy {
+    private:
+        implicit_treap *tree;
+        std::array<int, 64> fixed_path{};
+        int fixed_len = 0;
+        std::vector<int> extra_path;
+        int target = -1;
+
+        friend struct implicit_treap;
+
+        void record(int u) {
+            if (fixed_len < static_cast<int>(fixed_path.size())) {
+                fixed_path[static_cast<std::size_t>(fixed_len++)] = u;
+            } else {
+                extra_path.push_back(u);
+            }
+        }
+
+        arrow_proxy(implicit_treap *t, int p) : tree(t) {
+            assert(tree != nullptr);
+            assert(0 <= p && p < tree->size());
+            int cur = tree->root;
+            while (true) {
+                tree->push(cur);
+                record(cur);
+                const int left_cnt = tree->cnt(tree->nodes[cur].l);
+                if (p < left_cnt) {
+                    cur = tree->nodes[cur].l;
+                } else if (p == left_cnt) {
+                    target = cur;
+                    break;
+                } else {
+                    p -= left_cnt + 1;
+                    cur = tree->nodes[cur].r;
+                }
+            }
+        }
+
+    public:
+        arrow_proxy(const arrow_proxy &) = delete;
+        arrow_proxy(arrow_proxy &&) = delete;
+        arrow_proxy &operator=(const arrow_proxy &) = delete;
+        arrow_proxy &operator=(arrow_proxy &&) = delete;
+
+        ~arrow_proxy() {
+            for (int i = static_cast<int>(extra_path.size()) - 1; i >= 0; --i) {
+                tree->pull(extra_path[static_cast<std::size_t>(i)]);
+            }
+            for (int i = fixed_len - 1; i >= 0; --i) {
+                tree->pull(fixed_path[static_cast<std::size_t>(i)]);
+            }
+        }
+
+        [[nodiscard]] S *operator->() const {
+            return &tree->nodes[target].val;
+        }
+    };
+
+    struct reference_proxy {
+    private:
+        implicit_treap *tree;
+        int idx;
+
+        friend struct implicit_treap;
+
+        reference_proxy(implicit_treap *t, int i) : tree(t), idx(i) {
+        }
+
+    public:
+        reference_proxy(const reference_proxy &) = default;
+
+        operator S() const {
+            return tree->get_ref(idx);
+        }
+
+        reference_proxy &operator=(const reference_proxy &other) {
+            tree->set(idx, other.tree->get_ref(other.idx));
+            return *this;
+        }
+
+        const reference_proxy &operator=(const reference_proxy &other) const {
+            tree->set(idx, other.tree->get_ref(other.idx));
+            return *this;
+        }
+
+        const reference_proxy &operator=(S val) const {
+            tree->set(idx, std::move(val));
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur += rhs; }
+        const reference_proxy &operator+=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur += v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur += rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur -= rhs; }
+        const reference_proxy &operator-=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur -= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur -= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur *= rhs; }
+        const reference_proxy &operator*=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur *= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur *= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur /= rhs; }
+        const reference_proxy &operator/=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur /= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur /= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur %= rhs; }
+        const reference_proxy &operator%=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur %= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur %= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur &= rhs; }
+        const reference_proxy &operator&=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur &= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur &= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur |= rhs; }
+        const reference_proxy &operator|=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur |= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur |= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur ^= rhs; }
+        const reference_proxy &operator^=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur ^= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur ^= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur <<= rhs; }
+        const reference_proxy &operator<<=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur <<= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur <<= rhs; });
+            }
+            return *this;
+        }
+
+        template<class T>
+            requires requires (S &cur, const T &rhs) { cur >>= rhs; }
+        const reference_proxy &operator>>=(const T &rhs) const {
+            if constexpr (std::same_as<std::remove_cvref_t<T>, reference_proxy>) {
+                S v = static_cast<S>(rhs);
+                tree->update(idx, [&](S &cur) { cur >>= v; });
+            } else {
+                tree->update(idx, [&](S &cur) { cur >>= rhs; });
+            }
+            return *this;
+        }
+
+        const reference_proxy &operator++() const
+            requires requires (S &cur) { ++cur; } {
+            tree->update(idx, [](S &cur) { ++cur; });
+            return *this;
+        }
+
+        S operator++(int) const
+            requires requires (S &cur) { cur++; } {
+            std::optional<S> old;
+            tree->update(idx, [&](S &cur) { old.emplace(cur++); });
+            return std::move(*old);
+        }
+
+        const reference_proxy &operator--() const
+            requires requires (S &cur) { --cur; } {
+            tree->update(idx, [](S &cur) { --cur; });
+            return *this;
+        }
+
+        S operator--(int) const
+            requires requires (S &cur) { cur--; } {
+            std::optional<S> old;
+            tree->update(idx, [&](S &cur) { old.emplace(cur--); });
+            return std::move(*old);
+        }
+
+        friend void swap(reference_proxy a, reference_proxy b) {
+            if (a.tree == b.tree && a.idx == b.idx) return;
+            S va = a.tree->get_ref(a.idx);
+            S vb = b.tree->get_ref(b.idx);
+            a.tree->set(a.idx, std::move(vb));
+            b.tree->set(b.idx, std::move(va));
+        }
+
+        [[nodiscard]] friend bool operator==(const reference_proxy &a, const reference_proxy &b)
+            requires requires (const S &x, const S &y) { { x == y } -> std::convertible_to<bool>; } {
+            return static_cast<S>(a) == static_cast<S>(b);
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      requires (const S &x, const T &y) { { x == y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator==(const reference_proxy &a, const T &b) {
+            return static_cast<S>(a) == b;
+        }
+
+        [[nodiscard]] friend auto operator<=>(const reference_proxy &a, const reference_proxy &b)
+            requires requires (const S &x, const S &y) { x <=> y; } {
+            return static_cast<S>(a) <=> static_cast<S>(b);
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      requires (const S &x, const T &y) { x <=> y; })
+        [[nodiscard]] friend auto operator<=>(const reference_proxy &a, const T &b) {
+            return static_cast<S>(a) <=> b;
+        }
+
+        [[nodiscard]] friend bool operator<(const reference_proxy &a, const reference_proxy &b)
+            requires (!requires (const S &x, const S &y) { x <=> y; } &&
+                      requires (const S &x, const S &y) { { x < y } -> std::convertible_to<bool>; }) {
+            return static_cast<S>(a) < static_cast<S>(b);
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const S &x, const T &y) { x <=> y; } &&
+                      requires (const S &x, const T &y) { { x < y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator<(const reference_proxy &a, const T &b) {
+            return static_cast<S>(a) < b;
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const T &x, const S &y) { x <=> y; } &&
+                      requires (const T &x, const S &y) { { x < y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator<(const T &a, const reference_proxy &b) {
+            return a < static_cast<S>(b);
+        }
+
+        [[nodiscard]] friend bool operator<=(const reference_proxy &a, const reference_proxy &b)
+            requires (!requires (const S &x, const S &y) { x <=> y; } &&
+                      requires (const S &x, const S &y) { { x <= y } -> std::convertible_to<bool>; }) {
+            return static_cast<S>(a) <= static_cast<S>(b);
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const S &x, const T &y) { x <=> y; } &&
+                      requires (const S &x, const T &y) { { x <= y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator<=(const reference_proxy &a, const T &b) {
+            return static_cast<S>(a) <= b;
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const T &x, const S &y) { x <=> y; } &&
+                      requires (const T &x, const S &y) { { x <= y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator<=(const T &a, const reference_proxy &b) {
+            return a <= static_cast<S>(b);
+        }
+
+        [[nodiscard]] friend bool operator>(const reference_proxy &a, const reference_proxy &b)
+            requires (!requires (const S &x, const S &y) { x <=> y; } &&
+                      requires (const S &x, const S &y) { { x > y } -> std::convertible_to<bool>; }) {
+            return static_cast<S>(a) > static_cast<S>(b);
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const S &x, const T &y) { x <=> y; } &&
+                      requires (const S &x, const T &y) { { x > y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator>(const reference_proxy &a, const T &b) {
+            return static_cast<S>(a) > b;
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const T &x, const S &y) { x <=> y; } &&
+                      requires (const T &x, const S &y) { { x > y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator>(const T &a, const reference_proxy &b) {
+            return a > static_cast<S>(b);
+        }
+
+        [[nodiscard]] friend bool operator>=(const reference_proxy &a, const reference_proxy &b)
+            requires (!requires (const S &x, const S &y) { x <=> y; } &&
+                      requires (const S &x, const S &y) { { x >= y } -> std::convertible_to<bool>; }) {
+            return static_cast<S>(a) >= static_cast<S>(b);
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const S &x, const T &y) { x <=> y; } &&
+                      requires (const S &x, const T &y) { { x >= y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator>=(const reference_proxy &a, const T &b) {
+            return static_cast<S>(a) >= b;
+        }
+
+        template<class T>
+            requires (!std::same_as<std::remove_cvref_t<T>, reference_proxy> &&
+                      !requires (const T &x, const S &y) { x <=> y; } &&
+                      requires (const T &x, const S &y) { { x >= y } -> std::convertible_to<bool>; })
+        [[nodiscard]] friend bool operator>=(const T &a, const reference_proxy &b) {
+            return a >= static_cast<S>(b);
+        }
+
+        template<class CharT, class Traits>
+            requires requires (std::basic_ostream<CharT, Traits> &os, const S &s) { os << s; }
+        friend std::basic_ostream<CharT, Traits> &operator<<(std::basic_ostream<CharT, Traits> &os,
+                                                             const reference_proxy &p) {
+            return os << static_cast<S>(p);
+        }
+    };
+
+    using value_type = S;
+    using reference = std::conditional_t<has_monoid, reference_proxy, S &>;
+    using const_reference = const S &;
+
     struct const_iterator {
+        using iterator_concept = std::random_access_iterator_tag;
         using iterator_category = std::random_access_iterator_tag;
         using value_type = S;
         using difference_type = std::ptrdiff_t;
@@ -439,7 +835,121 @@ public:
         }
     };
 
-    using iterator = const_iterator;
+    struct iterator {
+        using iterator_concept = std::random_access_iterator_tag;
+        using iterator_category = std::random_access_iterator_tag;
+        using value_type = S;
+        using difference_type = std::ptrdiff_t;
+        using pointer = std::conditional_t<has_monoid, arrow_proxy, S *>;
+        using reference = std::conditional_t<has_monoid, reference_proxy, S &>;
+
+    private:
+        implicit_treap *tree = nullptr;
+        int idx = 0;
+
+        friend struct implicit_treap;
+
+        iterator(implicit_treap *t, int i) : tree(t), idx(i) {
+        }
+
+    public:
+        iterator() = default;
+
+        operator const_iterator() const {
+            return const_iterator(tree, idx);
+        }
+
+        [[nodiscard]] reference operator*() const {
+            assert(tree != nullptr);
+            if constexpr (has_monoid) {
+                assert(0 <= idx && idx < tree->size());
+                return reference_proxy(tree, idx);
+            } else {
+                return tree->get_mut_ref(idx);
+            }
+        }
+
+        [[nodiscard]] pointer operator->() const {
+            assert(tree != nullptr);
+            if constexpr (has_monoid) {
+                return arrow_proxy(tree, idx);
+            } else {
+                return &tree->get_mut_ref(idx);
+            }
+        }
+
+        [[nodiscard]] reference operator[](difference_type n) const {
+            assert(tree != nullptr);
+            const int target = idx + static_cast<int>(n);
+            if constexpr (has_monoid) {
+                assert(0 <= target && target < tree->size());
+                return reference_proxy(tree, target);
+            } else {
+                return tree->get_mut_ref(target);
+            }
+        }
+
+        iterator &operator++() {
+            ++idx;
+            return *this;
+        }
+
+        iterator operator++(int) {
+            iterator tmp = *this;
+            ++idx;
+            return tmp;
+        }
+
+        iterator &operator--() {
+            --idx;
+            return *this;
+        }
+
+        iterator operator--(int) {
+            iterator tmp = *this;
+            --idx;
+            return tmp;
+        }
+
+        iterator &operator+=(difference_type n) {
+            idx += static_cast<int>(n);
+            return *this;
+        }
+
+        iterator &operator-=(difference_type n) {
+            idx -= static_cast<int>(n);
+            return *this;
+        }
+
+        [[nodiscard]] friend iterator operator+(iterator it, difference_type n) {
+            it += n;
+            return it;
+        }
+
+        [[nodiscard]] friend iterator operator+(difference_type n, iterator it) {
+            it += n;
+            return it;
+        }
+
+        [[nodiscard]] friend iterator operator-(iterator it, difference_type n) {
+            it -= n;
+            return it;
+        }
+
+        [[nodiscard]] friend difference_type operator-(const iterator &a, const iterator &b) {
+            assert(a.tree == b.tree);
+            return static_cast<difference_type>(a.idx) - static_cast<difference_type>(b.idx);
+        }
+
+        [[nodiscard]] friend bool operator==(const iterator &a, const iterator &b) {
+            return a.tree == b.tree && a.idx == b.idx;
+        }
+
+        [[nodiscard]] friend auto operator<=>(const iterator &a, const iterator &b) {
+            assert(a.tree == b.tree);
+            return a.idx <=> b.idx;
+        }
+    };
 
     implicit_treap() = default;
 
@@ -480,6 +990,14 @@ public:
         return root == -1;
     }
 
+    [[nodiscard]] iterator begin() {
+        return iterator(this, 0);
+    }
+
+    [[nodiscard]] iterator end() {
+        return iterator(this, size());
+    }
+
     [[nodiscard]] const_iterator begin() const {
         return const_iterator(this, 0);
     }
@@ -489,11 +1007,11 @@ public:
     }
 
     [[nodiscard]] const_iterator cbegin() const {
-        return begin();
+        return const_iterator(this, 0);
     }
 
     [[nodiscard]] const_iterator cend() const {
-        return end();
+        return const_iterator(this, size());
     }
 
     void reserve(std::size_t n) {
@@ -511,22 +1029,55 @@ public:
         return get_ref(p);
     }
 
-    [[nodiscard]] S operator[](int p) const {
-        return get(p);
+    [[nodiscard]] reference operator[](int p) {
+        if constexpr (has_monoid) {
+            assert(0 <= p && p < size());
+            return reference_proxy(this, p);
+        } else {
+            return get_mut_ref(p);
+        }
     }
 
-    [[nodiscard]] S front() const {
-        return get(0);
+    [[nodiscard]] const_reference operator[](int p) const {
+        return get_ref(p);
     }
 
-    [[nodiscard]] S back() const {
-        return get(size() - 1);
+    [[nodiscard]] reference front() {
+        return (*this)[0];
+    }
+
+    [[nodiscard]] const_reference front() const {
+        return get_ref(0);
+    }
+
+    [[nodiscard]] reference back() {
+        return (*this)[size() - 1];
+    }
+
+    [[nodiscard]] const_reference back() const {
+        return get_ref(size() - 1);
     }
 
     // 位置 p の要素を val に書き換え: 期待 O(log N)
     void set(int p, S val) {
         assert(0 <= p && p < size());
-        set_dfs(root, p, std::move(val));
+        if constexpr (has_monoid) {
+            set_dfs(root, p, std::move(val));
+        } else {
+            nodes[find_node(p)].val = std::move(val);
+        }
+    }
+
+    // 位置 p の要素をコールバック fn(S &) で 1 パス書き換え: 期待 O(log N)
+    template<class Fn>
+        requires std::invocable<Fn&, S&>
+    void update(int p, Fn &&fn) {
+        assert(0 <= p && p < size());
+        if constexpr (has_monoid) {
+            update_dfs(root, p, fn);
+        } else {
+            std::invoke(fn, nodes[find_node(p)].val);
+        }
     }
 
     // 位置 p の直前に val を挿入 (0 <= p <= size()): 期待 O(log N)
@@ -749,11 +1300,30 @@ public:
     // ソート済み列に対して !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const S&, const Key&>
+    [[nodiscard]] iterator lower_bound(const Key &key, Compare &&comp = {}) {
+        return iterator(this, lower_bound_subtree(root, key, comp));
+    }
+
+    template<class Key = S, class Compare = std::less<>>
+        requires Predicate<Compare&, const S&, const Key&>
     [[nodiscard]] const_iterator lower_bound(const Key &key, Compare &&comp = {}) const {
         return const_iterator(this, lower_bound_subtree(root, key, comp));
     }
 
     // ソート済み区間 [l, r) に対して !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
+    template<class Key = S, class Compare = std::less<>>
+        requires Predicate<Compare&, const S&, const Key&>
+    [[nodiscard]] iterator lower_bound(int l, int r, const Key &key, Compare &&comp = {}) {
+        assert(0 <= l && l <= r && r <= size());
+        if (l == r) return iterator(this, l);
+        if (l == 0 && r == size()) return iterator(this, lower_bound_subtree(root, key, comp));
+        auto [t1, t23] = split(root, l);
+        auto [t2, t3] = split(t23, r - l);
+        const int res = l + lower_bound_subtree(t2, key, comp);
+        root = merge(t1, merge(t2, t3));
+        return iterator(this, res);
+    }
+
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const S&, const Key&>
     [[nodiscard]] const_iterator lower_bound(int l, int r, const Key &key, Compare &&comp = {}) const {
@@ -770,11 +1340,30 @@ public:
     // ソート済み列に対して comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const Key&, const S&>
+    [[nodiscard]] iterator upper_bound(const Key &key, Compare &&comp = {}) {
+        return iterator(this, upper_bound_subtree(root, key, comp));
+    }
+
+    template<class Key = S, class Compare = std::less<>>
+        requires Predicate<Compare&, const Key&, const S&>
     [[nodiscard]] const_iterator upper_bound(const Key &key, Compare &&comp = {}) const {
         return const_iterator(this, upper_bound_subtree(root, key, comp));
     }
 
     // ソート済み区間 [l, r) に対して comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
+    template<class Key = S, class Compare = std::less<>>
+        requires Predicate<Compare&, const Key&, const S&>
+    [[nodiscard]] iterator upper_bound(int l, int r, const Key &key, Compare &&comp = {}) {
+        assert(0 <= l && l <= r && r <= size());
+        if (l == r) return iterator(this, l);
+        if (l == 0 && r == size()) return iterator(this, upper_bound_subtree(root, key, comp));
+        auto [t1, t23] = split(root, l);
+        auto [t2, t3] = split(t23, r - l);
+        const int res = l + upper_bound_subtree(t2, key, comp);
+        root = merge(t1, merge(t2, t3));
+        return iterator(this, res);
+    }
+
     template<class Key = S, class Compare = std::less<>>
         requires Predicate<Compare&, const Key&, const S&>
     [[nodiscard]] const_iterator upper_bound(int l, int r, const Key &key, Compare &&comp = {}) const {

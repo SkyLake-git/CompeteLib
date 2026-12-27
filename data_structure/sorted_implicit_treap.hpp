@@ -98,18 +98,20 @@ public:
 
     // ソート順を保つ位置に安定挿入し、挿入位置を返す: 期待 O(log N)
     int insert(S val) {
-        const int pos = static_cast<int>(tree.upper_bound(val, comp) - tree.begin());
+        const auto &ctree = tree;
+        const int pos = static_cast<int>(ctree.upper_bound(val, comp) - ctree.begin());
         tree.insert(pos, std::move(val));
         return pos;
     }
 
     // 等価な要素が存在しない場合のみ挿入し、挿入されたかを返す: 期待 O(log N)
     bool insert_unique(S val) {
-        const auto it = tree.lower_bound(val, comp);
-        if (it != tree.end() && !std::invoke(comp, val, *it)) {
+        const auto &ctree = tree;
+        const auto it = ctree.lower_bound(val, comp);
+        if (it != ctree.end() && !std::invoke(comp, val, *it)) {
             return false;
         }
-        tree.insert(static_cast<int>(it - tree.begin()), std::move(val));
+        tree.insert(static_cast<int>(it - ctree.begin()), std::move(val));
         return true;
     }
 
@@ -133,11 +135,12 @@ public:
         requires (Predicate<const Compare&, const S&, const Key&> &&
                   Predicate<const Compare&, const Key&, const S&>)
     bool erase_one(const Key &key) {
-        const auto it = tree.lower_bound(key, comp);
-        if (it == tree.end() || std::invoke(comp, key, *it)) {
+        const auto &ctree = tree;
+        const auto it = ctree.lower_bound(key, comp);
+        if (it == ctree.end() || std::invoke(comp, key, *it)) {
             return false;
         }
-        tree.erase(static_cast<int>(it - tree.begin()));
+        tree.erase(static_cast<int>(it - ctree.begin()));
         return true;
     }
 
@@ -146,8 +149,9 @@ public:
         requires (Predicate<const Compare&, const S&, const Key&> &&
                   Predicate<const Compare&, const Key&, const S&>)
     int erase_all(const Key &key) {
-        const int l = static_cast<int>(tree.lower_bound(key, comp) - tree.begin());
-        const int r = static_cast<int>(tree.upper_bound(key, comp) - tree.begin());
+        const auto &ctree = tree;
+        const int l = static_cast<int>(ctree.lower_bound(key, comp) - ctree.begin());
+        const int r = static_cast<int>(ctree.upper_bound(key, comp) - ctree.begin());
         tree.erase_range(l, r);
         return r - l;
     }

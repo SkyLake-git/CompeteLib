@@ -932,4 +932,145 @@ TEST(SortedImplicitTreapTest, IteratorsBeginEnd) {
     EXPECT_EQ(via_range, (std::vector<int>{10, 10, 20, 30, 40}));
 }
 
+TEST(ImplicitTreapTest, WritableAccessAndIteratorsNoMonoid) {
+    static_assert(std::indirectly_writable<implicit_treap<int>::iterator, int>);
+    static_assert(std::sortable<implicit_treap<int>::iterator>);
+    static_assert(std::convertible_to<implicit_treap<int>::iterator, implicit_treap<int>::const_iterator>);
+    static_assert(std::same_as<implicit_treap<int>::reference, int &>);
+
+    implicit_treap<int> tr(std::vector<int>{5, 2, 4, 1, 3});
+    tr[0] = 50;
+    tr[1] += 10;
+    ++tr[2];
+    EXPECT_EQ(tr[2]++, 5);
+    tr.front() = 99;
+    tr.back() = 7;
+    EXPECT_EQ(tr.to_vector(), (std::vector<int>{99, 12, 6, 1, 7}));
+
+    // Iterator writes, update(), and reverse interaction
+    auto it = tr.begin();
+    *it = 10;
+    it[1] = 20;
+    *(it + 2) = 30;
+    tr.set(3, 40);
+    tr.update(4, [](int &x) { x *= 10; });
+    EXPECT_EQ(tr.to_vector(), (std::vector<int>{10, 20, 30, 40, 70}));
+
+    tr.reverse(1, 4); // 10, 40, 30, 20, 70
+    tr[1] = 45;
+    *(tr.begin() + 3) = 15;
+    EXPECT_EQ(tr.to_vector(), (std::vector<int>{10, 45, 30, 15, 70}));
+
+    std::sort(tr.begin(), tr.end());
+    EXPECT_EQ(tr.to_vector(), (std::vector<int>{10, 15, 30, 45, 70}));
+    *tr.lower_bound(30) = 35;
+    EXPECT_EQ(tr.to_vector(), (std::vector<int>{10, 15, 35, 45, 70}));
+
+    // Mixed iterator / const_iterator comparisons
+    EXPECT_EQ(tr.begin(), tr.cbegin());
+    EXPECT_NE(tr.begin(), tr.cend());
+    EXPECT_EQ(tr.cend() - tr.begin(), 5);
+
+    // Struct member write via operator[] and iterator->
+    struct NodeVal {
+        int a;
+        int b;
+    };
+    implicit_treap<NodeVal> pts(std::vector<NodeVal>{{1, 2}, {3, 4}});
+    pts[0].a = 10;
+    (pts.begin() + 1)->b = 40;
+    EXPECT_EQ(pts[0].a, 10);
+    EXPECT_EQ(pts[1].b, 40);
+}
+
+TEST(ImplicitTreapTest, WritableAccessAndProxiesWithMonoid) {
+    constexpr auto sum_op = [](long long a, long long b) { return a + b; };
+    constexpr auto sum_e = []() { return 0LL; };
+    using SumTreap = implicit_treap<long long, sum_op, sum_e>;
+
+    static_assert(std::random_access_iterator<SumTreap::iterator>);
+    static_assert(std::random_access_iterator<SumTreap::const_iterator>);
+    static_assert(std::ranges::random_access_range<SumTreap>);
+    static_assert(std::ranges::random_access_range<const SumTreap>);
+    static_assert(std::indirectly_writable<SumTreap::iterator, long long>);
+    static_assert(std::sortable<SumTreap::iterator>);
+    static_assert(std::convertible_to<SumTreap::iterator, SumTreap::const_iterator>);
+
+    SumTreap tr(std::vector<long long>{10, 20, 30, 40, 50});
+    tr[0] = 1;
+    tr.back() = 5;
+    tr[1] = tr[3]; // 40
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{1, 40, 30, 40, 5}));
+    EXPECT_EQ(tr.all_prod(), 116);
+    EXPECT_EQ(tr.prod(1, 4), 110);
+
+    tr[0] += 9;      // 10
+    tr[1] -= tr[0];  // 30
+    tr[1] += tr[1];  // 60
+    tr[2] *= 2;      // 60
+    tr[3] /= 4;      // 10
+    tr[4] %= 3;      // 2
+    EXPECT_EQ(tr.all_prod(), 142);
+
+    ++tr[0];
+    EXPECT_EQ(tr[0]++, 11);
+    --tr[0];
+    EXPECT_EQ(tr[0]--, 11);
+    EXPECT_EQ(tr[0], 10);
+
+    // Iterator writes, swap, std::ranges algorithms, and update()
+    auto it = tr.begin();
+    *it = 50;
+    it[1] = 10;
+    it[2] = 40;
+    it[3] = 20;
+    it[4] = 30;
+    std::ranges::sort(tr);
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{10, 20, 30, 40, 50}));
+    EXPECT_EQ(tr.all_prod(), 150);
+    EXPECT_EQ(tr.prod(1, 4), 90);
+
+    std::ranges::reverse(tr);
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{50, 40, 30, 20, 10}));
+    EXPECT_EQ(tr.all_prod(), 150);
+
+    std::ranges::fill(tr.begin() + 1, tr.begin() + 4, 7LL);
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{50, 7, 7, 7, 10}));
+    EXPECT_EQ(tr.all_prod(), 81);
+
+    tr.update(2, [](long long &x) { x += 100; });
+    EXPECT_EQ(tr[2], 107);
+    EXPECT_EQ(tr.all_prod(), 181);
+}
+
+TEST(ImplicitTreapTest, WritableArrowProxyWithNonCommutativeMonoid) {
+    constexpr auto str_op = [](const std::string &a, const std::string &b) { return a + b; };
+    constexpr auto str_e = []() { return std::string{}; };
+    using StrTreap = implicit_treap<std::string, str_op, str_e>;
+
+    StrTreap tr(std::vector<std::string>{"a", "b", "c", "d", "e"});
+    tr.reverse(1, 4); // a, d, c, b, e
+    EXPECT_EQ(tr.all_prod(), "adcbe");
+
+    (tr.begin() + 1)->push_back('!'); // d!
+    EXPECT_EQ(tr.all_prod(), "ad!cbe");
+    EXPECT_EQ(tr.prod(1, 4), "d!cb");
+
+    tr[2] += "X"; // cX
+    EXPECT_EQ(tr.all_prod(), "ad!cXbe");
+
+    // Reverse again to verify rev_acc was updated by arrow_proxy and reference_proxy
+    tr.reverse();
+    EXPECT_EQ(tr.all_prod(), "ebcXd!a");
+    EXPECT_EQ(tr.prod(1, 4), "bcXd!");
+
+    // Non-default-constructible struct with arrow_proxy and operator[]=
+    implicit_treap<NonDefaultVal, ndv_op, ndv_e> ndv(3);
+    ndv[0] = NonDefaultVal(10);
+    (ndv.begin() + 1)->x = 25;
+    ndv.update(2, [](NonDefaultVal &v) { v.x = 5; });
+    EXPECT_EQ(ndv.all_prod().x, 40);
+    EXPECT_EQ(ndv.prod(0, 2).x, 35);
+}
+
 } // namespace
