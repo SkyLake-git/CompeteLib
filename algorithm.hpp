@@ -5,13 +5,15 @@
 #include <concepts>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <ranges>
-#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include <atcoder/fenwicktree>
 
 #include "./typings.hpp"
 
@@ -198,20 +200,6 @@ std::vector<std::pair<std::ranges::range_value_t<R>, Count>> run_length_encode(R
 }
 
 /**
- * 文字列リテラル / C 文字列向けランレングス圧縮 O(n)
- *
- * @tparam Count 個数の型 (デフォルト: long long)
- * @param s NULL 終端文字列
- * @param eq 同値判定関数 (デフォルト: std::equal_to<>)
- * @return (文字, 連続個数) の vector
- */
-template<Arithmetic Count = long long, class Pred = std::equal_to<>>
-    requires Predicate<Pred&, const char&, const char&>
-std::vector<std::pair<char, Count>> run_length_encode(const char *s, Pred &&eq = {}) {
-    return run_length_encode<Count>(std::string_view{s}, std::forward<Pred>(eq));
-}
-
-/**
  * 約数列挙 O(sqrt(n))
  * n の正の約数を昇順に列挙する
  *
@@ -302,4 +290,60 @@ std::vector<T> enumerate_primes(T n) {
         }
     }
     return primes;
+}
+
+/**
+ * 転倒数 O(n log n)
+ * i < j かつ comp(a[j], a[i]) を満たす組 (i, j) の個数を求める
+ * (デフォルトは a[i] > a[j] の組の個数。重複要素は数えない)
+ *
+ * @param range 対象の列 (vector, array, string, ranges ビューなど)
+ * @param comp 厳密弱順序の比較関数 (デフォルト: std::less<>)
+ * @return 転倒数
+ */
+template<NonCStringRange R, class Comp = std::less<>>
+    requires Predicate<Comp&, const std::ranges::range_value_t<R>&, const std::ranges::range_value_t<R>&>
+long long inversion_number(R &&range, Comp &&comp = {}) {
+    using T = std::ranges::range_value_t<R>;
+    std::vector<T> vals;
+    if constexpr (std::ranges::sized_range<R>) {
+        vals.reserve(std::ranges::size(range));
+    }
+    for (auto &&x: range) {
+        vals.push_back(x);
+    }
+    if (vals.size() <= 1) {
+        return 0;
+    }
+
+    auto comp_pred = [&](const T &a, const T &b) -> bool {
+        return std::invoke(comp, a, b);
+    };
+
+    std::vector<T> sorted = vals;
+    std::sort(sorted.begin(), sorted.end(), comp_pred);
+    sorted.erase(
+        std::unique(sorted.begin(), sorted.end(), [&](const T &a, const T &b) {
+            return !comp_pred(a, b) && !comp_pred(b, a);
+        }),
+        sorted.end()
+    );
+
+    if (sorted.size() <= 1) {
+        return 0;
+    }
+
+    assert(std::cmp_less_equal(sorted.size(), std::numeric_limits<int>::max()));
+    const int m = static_cast<int>(sorted.size());
+    atcoder::fenwick_tree<int> fw(m);
+
+    long long inv = 0;
+    for (const T &x: vals) {
+        const int idx = static_cast<int>(
+            std::lower_bound(sorted.begin(), sorted.end(), x, comp_pred) - sorted.begin()
+        );
+        inv += fw.sum(idx + 1, m);
+        fw.add(idx, 1);
+    }
+    return inv;
 }

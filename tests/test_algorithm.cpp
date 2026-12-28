@@ -4,9 +4,12 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <random>
 #include <ranges>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -222,19 +225,18 @@ TEST(AlgorithmTest, RunLengthEncodeRangesAndStrings) {
     // Empty inputs
     EXPECT_TRUE(run_length_encode(std::string{}).empty());
     EXPECT_TRUE(run_length_encode(std::vector<int>{}).empty());
-    EXPECT_TRUE(run_length_encode("").empty());
+    EXPECT_TRUE(run_length_encode(std::string_view{}).empty());
 
-    // String literal (C-string overload must NOT include null terminator)
-    const auto rle_lit = run_length_encode("aaabbc");
-    const std::vector<std::pair<char, long long>> expected_lit = {
+    // std::string_view
+    const auto rle_sv = run_length_encode(std::string_view{"aaabbc"});
+    const std::vector<std::pair<char, long long>> expected_sv = {
         {'a', 3}, {'b', 2}, {'c', 1},
     };
-    EXPECT_EQ(rle_lit, expected_lit);
+    EXPECT_EQ(rle_sv, expected_sv);
 
-    // const char* pointer
-    const char *cstr = "zzzz";
-    const auto rle_ptr = run_length_encode<int>(cstr);
-    EXPECT_EQ(rle_ptr, (std::vector<std::pair<char, int>>{{'z', 4}}));
+    // std::string with custom Count type
+    const auto rle_str = run_length_encode<int>(std::string{"zzzz"});
+    EXPECT_EQ(rle_str, (std::vector<std::pair<char, int>>{{'z', 4}}));
 
     // std::vector<int> with custom Count type
     const std::vector<int> nums = {1, 1, 2, 3, 3, 3, 1};
@@ -249,7 +251,7 @@ TEST(AlgorithmTest, RunLengthEncodeRangesAndStrings) {
         return std::tolower(static_cast<unsigned char>(a)) ==
                std::tolower(static_cast<unsigned char>(b));
     };
-    const auto rle_ci = run_length_encode("AaAbBB", ci_eq);
+    const auto rle_ci = run_length_encode(std::string_view{"AaAbBB"}, ci_eq);
     EXPECT_EQ(rle_ci, (std::vector<std::pair<char, long long>>{{'A', 3}, {'b', 3}}));
 
     // std::ranges view
@@ -300,6 +302,69 @@ TEST(AlgorithmTest, EratosthenesSieveAndEnumeratePrimes) {
             if (n % d == 0) expected = false;
         }
         EXPECT_EQ(is_prime[n], expected) << "Mismatch at n=" << n;
+    }
+}
+
+TEST(AlgorithmTest, InversionNumber) {
+    // Empty and single element
+    EXPECT_EQ(inversion_number(std::vector<int>{}), 0);
+    EXPECT_EQ(inversion_number(std::vector<int>{42}), 0);
+    EXPECT_EQ(inversion_number(std::string_view{}), 0);
+    EXPECT_EQ(inversion_number(std::string_view{"a"}), 0);
+
+    // Basic permutations
+    EXPECT_EQ(inversion_number(std::vector<int>{1, 2, 3, 4}), 0);
+    EXPECT_EQ(inversion_number(std::vector<int>{4, 3, 2, 1}), 6);
+    EXPECT_EQ(inversion_number(std::vector<int>{3, 1, 2}), 2);
+    EXPECT_EQ(inversion_number(std::vector<int>{2, 4, 1, 3, 5}), 3);
+
+    // Duplicates (strict inequality: equal pairs are not inversions)
+    EXPECT_EQ(inversion_number(std::vector<int>{2, 2, 2, 2}), 0);
+    EXPECT_EQ(inversion_number(std::vector<int>{2, 1, 2, 1}), 3);
+
+    // Negative and large 64-bit integers (coordinate compression)
+    const std::vector<long long> big = {
+        1'000'000'000'000'000'000LL,
+        -1'000'000'000'000'000'000LL,
+        0LL,
+        5'000'000'000LL,
+        -5'000'000'000LL,
+    };
+    EXPECT_EQ(inversion_number(big), 6);
+
+    // Strings and string_view
+    EXPECT_EQ(inversion_number(std::string_view{"dcba"}), 6);
+    EXPECT_EQ(inversion_number(std::string{"abac"}), 1);
+
+    // Custom comparator (descending order counts i < j with a[i] < a[j])
+    EXPECT_EQ(inversion_number(std::vector<int>{1, 2, 3}, std::greater<>{}), 3);
+    EXPECT_EQ(inversion_number(std::vector<int>{3, 2, 1}, std::greater<>{}), 0);
+    EXPECT_EQ(inversion_number(std::vector<int>{2, 1, 2, 1}, std::greater<>{}), 1);
+
+    // std::ranges view
+    const std::array<int, 5> arr = {5, 1, 4, 2, 3};
+    auto negated = arr | std::views::transform([](int x) { return -x; });
+    EXPECT_EQ(inversion_number(negated), 4);
+
+    // Cross-check against O(n^2) brute force on random inputs
+    std::mt19937 rng(123456);
+    std::uniform_int_distribution<int> len_dist(0, 60);
+    std::uniform_int_distribution<int> val_dist(-10, 10);
+    for (int trial = 0; trial < 50; ++trial) {
+        const int n = len_dist(rng);
+        std::vector<int> a(n);
+        for (int &x: a) {
+            x = val_dist(rng);
+        }
+        long long brute = 0;
+        for (int i = 0; i < n; ++i) {
+            for (int j = i + 1; j < n; ++j) {
+                if (a[i] > a[j]) {
+                    ++brute;
+                }
+            }
+        }
+        EXPECT_EQ(inversion_number(a), brute) << "Mismatch on trial=" << trial;
     }
 }
 

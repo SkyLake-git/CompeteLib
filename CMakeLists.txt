@@ -16,8 +16,26 @@ if(COMPETELIB_BUILD_TESTS)
         find_package(fmt REQUIRED)
         include(GoogleTest)
 
+        set(COMPETELIB_ACL_DIR "" CACHE PATH "Path to the directory containing atcoder/")
+
+        if(COMPETELIB_ACL_DIR)
+            set(COMPETELIB_ACL_INCLUDE_DIR "${COMPETELIB_ACL_DIR}")
+        else()
+            include(FetchContent)
+            FetchContent_Declare(
+                ac_library
+                GIT_REPOSITORY https://github.com/atcoder/ac-library.git
+                GIT_TAG v1.6
+                GIT_SHALLOW TRUE
+                SOURCE_SUBDIR __no_cmakelists__
+            )
+            FetchContent_MakeAvailable(ac_library)
+            set(COMPETELIB_ACL_INCLUDE_DIR "${ac_library_SOURCE_DIR}")
+        endif()
+
         function(competelib_configure_target target)
             target_link_libraries(${target} PRIVATE CompeteLib GTest::gtest_main)
+            target_include_directories(${target} PRIVATE "${COMPETELIB_ACL_INCLUDE_DIR}")
             set_target_properties(${target} PROPERTIES
                 CXX_STANDARD 23
                 CXX_STANDARD_REQUIRED ON

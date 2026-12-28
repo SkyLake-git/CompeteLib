@@ -24,6 +24,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Checkout AC Library
+        uses: actions/checkout@v4
+        with:
+          repository: atcoder/ac-library
+          ref: v1.6
+          path: _deps/ac-library
+
       - name: Install compiler and libraries
         run: |
           sudo apt-get update
@@ -34,7 +41,8 @@ jobs:
           cmake -B build \
             -DCMAKE_CXX_COMPILER=g++-14 \
             -DCMAKE_BUILD_TYPE=${{ matrix.config.build_type }} \
-            -DCOMPETELIB_ENABLE_SANITIZERS=${{ matrix.config.sanitizers }}
+            -DCOMPETELIB_ENABLE_SANITIZERS=${{ matrix.config.sanitizers }} \
+            -DCOMPETELIB_ACL_DIR="${{ github.workspace }}/_deps/ac-library"
 
       - name: Build tests
         run: cmake --build build --parallel "$(nproc)"

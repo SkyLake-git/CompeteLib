@@ -23,7 +23,7 @@ TEST(UmbrellaCodeforcesTest, MacrosTypesAndInitializer) {
     EXPECT_EQ(std::cout.precision(), 15);
 
     EXPECT_EQ(combination(10LL, 3LL), 120LL);
-    EXPECT_EQ(run_length_encode("aabb"), (std::vector<std::pair<char, long long>>{{'a', 2}, {'b', 2}}));
+    EXPECT_EQ(run_length_encode(std::string{"aabb"}), (std::vector<std::pair<char, long long>>{{'a', 2}, {'b', 2}}));
 }
 
 } // namespace
