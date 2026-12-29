@@ -64,7 +64,7 @@ constexpr T partitions(T n) {
     return n * (n + 1) / 2;
 }
 
-template<Arithmetic T>
+template<Integral T>
 constexpr T sum_seq(T a, T l, T n) {
     return (a + l) * n / 2;
 }
