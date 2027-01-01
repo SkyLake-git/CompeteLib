@@ -29,6 +29,10 @@ struct vec2 {
                            static_cast<long double>(this->y - another.y));
     }
 
+    T distance_squared(vec2 &another) {
+        return (this->x - another.x) * (this->x - another.x) + (this->y - another.y) * (this->y - another.y);
+    }
+
     long double length() {
         return std::hypotl(static_cast<long double>(this->x), static_cast<long double>(this->y));
     }
@@ -88,6 +92,8 @@ struct vec2 {
 
 using vec2i = vec2<int>;
 using vec2l = vec2<long long>;
+using vec2d = vec2<double>;
+using vec2i128 = vec2<__int128_t>;
 
 template<DistanceAlgo C, Arithmetic T, Arithmetic R>
 R calc_vec_distance(const vec2<T> &a, const vec2<T> &b) {

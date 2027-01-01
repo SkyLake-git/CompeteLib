@@ -13,8 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include <atcoder/fenwicktree>
-
 #include "./typings.hpp"
 
 /**
@@ -292,6 +290,8 @@ std::vector<T> enumerate_primes(T n) {
     return primes;
 }
 
+#ifdef COMPETE_ATCODER
+#include <atcoder/fenwicktree>
 /**
  * 転倒数 O(n log n)
  * i < j かつ comp(a[j], a[i]) を満たす組 (i, j) の個数を求める
@@ -347,3 +347,5 @@ long long inversion_number(R &&range, Comp &&comp = {}) {
     }
     return inv;
 }
+
+#endif
