@@ -713,6 +713,23 @@ TEST(SortedImplicitTreapTest, BasicOperationsAndStability) {
     st.erase_range(1, 3);
     EXPECT_EQ(st.to_vector(), (std::vector<int>{10}));
 
+    // replace_at
+    sorted_implicit_treap<int> rep(std::vector<int>{10, 20, 30, 40});
+    EXPECT_EQ(rep.replace_at(1, 5), 0);   // 20 -> 5 (move to front)
+    EXPECT_EQ(rep.to_vector(), (std::vector<int>{5, 10, 30, 40}));
+    EXPECT_EQ(rep.replace_at(1, 50), 3);  // 10 -> 50 (move to back)
+    EXPECT_EQ(rep.to_vector(), (std::vector<int>{5, 30, 40, 50}));
+    EXPECT_EQ(rep.replace_at(2, 35), 2);  // 40 -> 35 (stay in place)
+    EXPECT_EQ(rep.to_vector(), (std::vector<int>{5, 30, 35, 50}));
+    EXPECT_EQ(rep.replace_at(1, 35), 2);  // 30 -> 35 (equal key placed after existing)
+    EXPECT_EQ(rep.to_vector(), (std::vector<int>{5, 35, 35, 50}));
+
+    // get_mut_unchecked (non-monoid returns S&, preserving sort order)
+    rep.get_mut_unchecked(2) = 40;
+    EXPECT_EQ(rep.to_vector(), (std::vector<int>{5, 35, 40, 50}));
+    rep.get_mut_unchecked(3) += 10;
+    EXPECT_EQ(rep.get(3), 60);
+
     // Stability for equal keys
     struct Entry {
         int key;
@@ -754,6 +771,18 @@ TEST(SortedImplicitTreapTest, CustomComparatorAndMonoidAggregation) {
     EXPECT_EQ(desc.all_prod(), 25);
     EXPECT_EQ(desc.max_right<pred_sum_le_10>(0), 1); // 9 <= 10, 9+7=16 > 10
     EXPECT_EQ(desc.min_left<pred_sum_le_10>(5), 2);  // 5+3+1=9 <= 10, 7+5+3+1=16 > 10
+    EXPECT_EQ(desc.replace_at(4, 10), 0);            // 1 -> 10 in descending order
+    EXPECT_EQ(desc.to_vector(), (std::vector<long long>{10, 9, 7, 5, 3}));
+    EXPECT_EQ(desc.all_prod(), 34);
+    EXPECT_EQ(desc.prod(0, 3), 26);
+
+    // get_mut_unchecked (monoid returns reference_proxy, updating aggregates)
+    desc.get_mut_unchecked(0) = 12;
+    EXPECT_EQ(desc.all_prod(), 36);
+    EXPECT_EQ(desc.prod(0, 2), 21);
+    desc.get_mut_unchecked(4) += 1;
+    EXPECT_EQ(desc.all_prod(), 37);
+    EXPECT_EQ(desc.get(4), 4);
 
     // Ascending order with value-range sum via lower_bound / upper_bound
     sorted_implicit_treap<long long, std::less<>, sum_op, sum_e> asc(
@@ -774,7 +803,7 @@ TEST(SortedImplicitTreapTest, RandomizedStressAgainstSortedVector) {
 
     for (int step = 0; step < 800; ++step) {
         const int n = static_cast<int>(ref.size());
-        const int kind = static_cast<int>(rng() % 9);
+        const int kind = static_cast<int>(rng() % 10);
         if (kind <= 1 || n == 0) {
             const long long x = static_cast<long long>(rng() % 30);
             const auto it = std::upper_bound(ref.begin(), ref.end(), x);
@@ -809,6 +838,14 @@ TEST(SortedImplicitTreapTest, RandomizedStressAgainstSortedVector) {
         } else if (kind == 7) {
             EXPECT_EQ(st.pop_back(), ref.back());
             ref.pop_back();
+        } else if (kind == 8) {
+            const int p = static_cast<int>(rng() % n);
+            const long long x = static_cast<long long>(rng() % 30);
+            ref.erase(ref.begin() + p);
+            const auto it = std::upper_bound(ref.begin(), ref.end(), x);
+            const int expected_pos = static_cast<int>(it - ref.begin());
+            EXPECT_EQ(st.replace_at(p, x), expected_pos);
+            ref.insert(it, x);
         } else if (n < 60) {
             const int len = static_cast<int>(rng() % 5);
             std::vector<long long> chunk(static_cast<std::size_t>(len));

@@ -31,6 +31,7 @@ private:
 public:
     using const_iterator = typename implicit_treap<S, op, e>::const_iterator;
     using iterator = const_iterator;
+    using reference = typename implicit_treap<S, op, e>::reference;
 
     sorted_implicit_treap() = default;
     explicit sorted_implicit_treap(Compare c) : comp(std::move(c)) {}
@@ -51,6 +52,10 @@ public:
 
     // ソート順で p 番目の要素 (0-indexed) を取得: 期待 O(log N)
     [[nodiscard]] S get(int p) const { return tree.get(p); }
+
+    // ソート順を壊さないことを呼び出し側で保証して p 番目の要素を変更可能で取得: 期待 O(log N)
+    // has_monoid == false なら S&、has_monoid == true なら集約値を自動更新する reference_proxy を返す
+    [[nodiscard]] reference get_mut_unchecked(int p) { return tree[p]; }
     [[nodiscard]] S operator[](int p) const { return tree.get(p); }
     [[nodiscard]] S front() const { return tree.front(); }
     [[nodiscard]] S back() const { return tree.back(); }
@@ -109,6 +114,12 @@ public:
 
     // ソート順で p 番目の要素を削除して返す: 期待 O(log N)
     S erase_at(int p) { return tree.erase(p); }
+
+    // ソート順で p 番目の要素を val で置き換え、新しい挿入位置を返す: 期待 O(log N)
+    int replace_at(int p, S val) {
+        tree.erase(p);
+        return insert(std::move(val));
+    }
 
     // ソート順の区間 [l, r) を一括削除: 期待 O((r - l) + log N)
     void erase_range(int l, int r) { tree.erase_range(l, r); }
