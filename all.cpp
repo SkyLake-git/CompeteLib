@@ -8,7 +8,6 @@
 #include "./algorithm.hpp"
 #include "./vector.hpp"
 #include "./data_structure/all"
-#include "./compare.hpp"
 #include "./strings.hpp"
 #include "./graph.hpp"
 #include "./meta_heuristics.hpp"

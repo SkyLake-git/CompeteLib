@@ -1110,4 +1110,580 @@ TEST(ImplicitTreapTest, WritableArrowProxyWithNonCommutativeMonoid) {
     EXPECT_EQ(ndv.prod(0, 2).x, 35);
 }
 
+struct LazySumNode {
+    long long sum;
+    int len;
+};
+
+constexpr auto lazy_sum_op = [](LazySumNode a, LazySumNode b) {
+    return LazySumNode{a.sum + b.sum, a.len + b.len};
+};
+constexpr auto lazy_sum_e = []() {
+    return LazySumNode{0, 0};
+};
+
+// Non-default-constructible and non-equality-comparable functor type
+struct AffineF {
+    long long mul;
+    long long add;
+    explicit AffineF(long long m, long long a) : mul(m), add(a) {}
+};
+
+constexpr long long LAZY_MOD = 998244353LL;
+
+constexpr auto affine_mapping = [](AffineF f, LazySumNode x) {
+    const long long s = (f.mul * x.sum + f.add * x.len) % LAZY_MOD;
+    return LazySumNode{(s + LAZY_MOD) % LAZY_MOD, x.len};
+};
+
+constexpr auto affine_comp = [](AffineF f, AffineF g) {
+    const long long m = (f.mul * g.mul) % LAZY_MOD;
+    const long long a = (f.mul * g.add + f.add) % LAZY_MOD;
+    return AffineF{(m + LAZY_MOD) % LAZY_MOD, (a + LAZY_MOD) % LAZY_MOD};
+};
+
+constexpr auto affine_id = []() {
+    return AffineF(1, 0);
+};
+
+constexpr auto lazy_sum_mod_op = [](LazySumNode a, LazySumNode b) {
+    return LazySumNode{(a.sum + b.sum) % LAZY_MOD, a.len + b.len};
+};
+
+TEST(ImplicitTreapLazyTest, RangeAddSumAndNonDefaultAffineFunctor) {
+    constexpr auto add_mapping = [](long long f, LazySumNode x) {
+        return LazySumNode{x.sum + f * x.len, x.len};
+    };
+    constexpr auto add_comp = [](long long f, long long g) { return f + g; };
+    constexpr auto add_id = []() { return 0LL; };
+
+    using AddSumTreap = implicit_treap<LazySumNode, lazy_sum_op, lazy_sum_e, long long, add_mapping, add_comp, add_id>;
+    AddSumTreap empty_tr;
+    empty_tr.all_apply(5);
+    empty_tr.apply(0, 0, 10);
+    EXPECT_EQ(empty_tr.all_prod().sum, 0);
+
+    std::vector<LazySumNode> init;
+    for (int i = 1; i <= 5; ++i) init.push_back({i, 1});
+    AddSumTreap tr(init);
+    tr.apply(1, 4, 10); // 1, 12, 13, 14, 5
+    EXPECT_EQ(tr.prod(0, 5).sum, 45);
+    EXPECT_EQ(tr.prod(1, 4).sum, 39);
+    tr.apply(2, -3); // 1, 12, 10, 14, 5
+    EXPECT_EQ(tr.get(2).sum, 10);
+    EXPECT_EQ(tr.all_prod().sum, 42);
+    tr.all_apply(2); // 3, 14, 12, 16, 7
+    EXPECT_EQ(tr.all_prod().sum, 52);
+    EXPECT_EQ(tr.prod(1, 3).sum, 26);
+
+    // Non-default-constructible & non-commutative AffineF (order of composition matters)
+    using AffineTreap = implicit_treap<LazySumNode, lazy_sum_mod_op, lazy_sum_e, AffineF, affine_mapping, affine_comp, affine_id>;
+    AffineTreap atr(std::vector<LazySumNode>{{1, 1}, {2, 1}, {3, 1}, {4, 1}});
+    atr.apply(0, 4, AffineF(2, 3)); // 5, 7, 9, 11
+    atr.apply(1, 3, AffineF(3, 1)); // 5, 22, 28, 11
+    EXPECT_EQ(atr.get(0).sum, 5);
+    EXPECT_EQ(atr.get(1).sum, 22);
+    EXPECT_EQ(atr.get(2).sum, 28);
+    EXPECT_EQ(atr.get(3).sum, 11);
+    EXPECT_EQ(atr.all_prod().sum, 66);
+    EXPECT_EQ(atr.prod(1, 3).sum, 50);
+
+    // Writable arrow_proxy and reference_proxy with lazy tags pending
+    atr.all_apply(AffineF(1, 10)); // 15, 32, 38, 21
+    (atr.begin() + 1)->sum = 100;  // 15, 100, 38, 21
+    EXPECT_EQ(atr.all_prod().sum, 174);
+    atr[0] = LazySumNode{5, 1};    // 5, 100, 38, 21
+    EXPECT_EQ(atr.all_prod().sum, 164);
+}
+
+TEST(ImplicitTreapLazyTest, NonCommutativeStringShiftWithReverseStress) {
+    constexpr auto str_op = [](const std::string &a, const std::string &b) { return a + b; };
+    constexpr auto str_e = []() { return std::string{}; };
+    constexpr auto shift_map = [](int f, std::string s) {
+        if (f == 0) return s;
+        for (char &c : s) c = static_cast<char>('a' + (c - 'a' + f) % 26);
+        return s;
+    };
+    constexpr auto shift_comp = [](int f, int g) { return (f + g) % 26; };
+    constexpr auto shift_id = []() { return 0; };
+
+    using ShiftTreap = implicit_treap<std::string, str_op, str_e, int, shift_map, shift_comp, shift_id>;
+
+    std::mt19937 rng(20270102);
+    std::string ref = "abcdefgh";
+    std::vector<std::string> init;
+    for (char c : ref) init.emplace_back(1, c);
+    ShiftTreap tr(init);
+
+    for (int step = 0; step < 500; ++step) {
+        const int n = static_cast<int>(ref.size());
+        const int kind = static_cast<int>(rng() % 8);
+        if (kind == 0 || n == 0) {
+            const int p = static_cast<int>(rng() % (n + 1));
+            const char c = static_cast<char>('a' + (rng() % 26));
+            tr.insert(p, std::string(1, c));
+            ref.insert(ref.begin() + p, c);
+        } else if (kind == 1 && n > 1) {
+            const int p = static_cast<int>(rng() % n);
+            EXPECT_EQ(tr.erase(p), std::string(1, ref[p]));
+            ref.erase(ref.begin() + p);
+        } else if (kind == 2) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            const int sh = static_cast<int>(rng() % 26);
+            tr.apply(l, r, sh);
+            for (int i = l; i < r; ++i) ref[i] = static_cast<char>('a' + (ref[i] - 'a' + sh) % 26);
+        } else if (kind == 3) {
+            const int sh = static_cast<int>(rng() % 26);
+            tr.all_apply(sh);
+            for (char &c : ref) c = static_cast<char>('a' + (c - 'a' + sh) % 26);
+        } else if (kind == 4) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            tr.reverse(l, r);
+            std::reverse(ref.begin() + l, ref.begin() + r);
+        } else if (kind == 5) {
+            std::array<int, 3> pts{
+                static_cast<int>(rng() % (n + 1)),
+                static_cast<int>(rng() % (n + 1)),
+                static_cast<int>(rng() % (n + 1))
+            };
+            std::sort(pts.begin(), pts.end());
+            tr.rotate(pts[0], pts[1], pts[2]);
+            std::rotate(ref.begin() + pts[0], ref.begin() + pts[1], ref.begin() + pts[2]);
+        } else if (kind == 6) {
+            const int p = static_cast<int>(rng() % n);
+            const int sh = static_cast<int>(rng() % 26);
+            tr.apply(p, sh);
+            ref[p] = static_cast<char>('a' + (ref[p] - 'a' + sh) % 26);
+        } else {
+            const int p = static_cast<int>(rng() % n);
+            const char c = static_cast<char>('a' + (rng() % 26));
+            tr[p] = std::string(1, c);
+            ref[p] = c;
+        }
+
+        const int nn = static_cast<int>(ref.size());
+        EXPECT_EQ(tr.all_prod(), ref);
+        int l = static_cast<int>(rng() % (nn + 1));
+        int r = static_cast<int>(rng() % (nn + 1));
+        if (l > r) std::swap(l, r);
+        EXPECT_EQ(tr.prod(l, r), ref.substr(l, r - l));
+
+        if (step % 25 == 0 && nn > 0) {
+            const int idx = static_cast<int>(rng() % (nn + 1));
+            const char forbid = static_cast<char>('a' + (rng() % 26));
+            int exp_r = idx;
+            while (exp_r < nn && ref[exp_r] != forbid) ++exp_r;
+            EXPECT_EQ(tr.max_right(idx, [&](const std::string &s) { return s.find(forbid) == std::string::npos; }), exp_r);
+
+            int exp_l = idx;
+            while (exp_l > 0 && ref[exp_l - 1] != forbid) --exp_l;
+            EXPECT_EQ(tr.min_left(idx, [&](const std::string &s) { return s.find(forbid) == std::string::npos; }), exp_l);
+        }
+    }
+}
+
+TEST(ImplicitTreapLazyTest, RandomizedStressAffineAndLowerBoundAndRangesSort) {
+    using AffineTreap = implicit_treap<LazySumNode, lazy_sum_mod_op, lazy_sum_e, AffineF, affine_mapping, affine_comp, affine_id>;
+
+    std::mt19937 rng(987654);
+    AffineTreap tr;
+    std::vector<long long> ref;
+
+    for (int step = 0; step < 800; ++step) {
+        const int n = static_cast<int>(ref.size());
+        const int kind = static_cast<int>(rng() % 11);
+        if (kind == 0 || (n == 0 && kind < 8)) {
+            const int p = static_cast<int>(rng() % (n + 1));
+            const long long v = static_cast<long long>(rng() % 100);
+            tr.insert(p, LazySumNode{v, 1});
+            ref.insert(ref.begin() + p, v);
+        } else if (kind == 1 && n < 60) {
+            const int p = static_cast<int>(rng() % (n + 1));
+            const int len = static_cast<int>(rng() % 5);
+            std::vector<LazySumNode> chunk;
+            std::vector<long long> rchunk;
+            for (int i = 0; i < len; ++i) {
+                const long long v = static_cast<long long>(rng() % 100);
+                chunk.push_back({v, 1});
+                rchunk.push_back(v);
+            }
+            tr.insert_range(p, chunk);
+            ref.insert(ref.begin() + p, rchunk.begin(), rchunk.end());
+        } else if (kind == 2 && n > 0) {
+            const int p = static_cast<int>(rng() % n);
+            EXPECT_EQ(tr.erase(p).sum, ref[p]);
+            ref.erase(ref.begin() + p);
+        } else if (kind == 3 && n > 0) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            if (r - l > 6) r = l + 6;
+            tr.erase_range(l, r);
+            ref.erase(ref.begin() + l, ref.begin() + r);
+        } else if (kind == 4) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            const long long m = static_cast<long long>(rng() % 7);
+            const long long a = static_cast<long long>(rng() % 50);
+            tr.apply(l, r, AffineF(m, a));
+            for (int i = l; i < r; ++i) ref[i] = (ref[i] * m + a) % LAZY_MOD;
+        } else if (kind == 5) {
+            const long long m = static_cast<long long>(rng() % 7);
+            const long long a = static_cast<long long>(rng() % 50);
+            tr.all_apply(AffineF(m, a));
+            for (long long &x : ref) x = (x * m + a) % LAZY_MOD;
+        } else if (kind == 6 && n > 0) {
+            const int p = static_cast<int>(rng() % n);
+            const long long m = static_cast<long long>(rng() % 7);
+            const long long a = static_cast<long long>(rng() % 50);
+            tr.apply(p, AffineF(m, a));
+            ref[p] = (ref[p] * m + a) % LAZY_MOD;
+        } else if (kind == 7 && n > 0) {
+            const int p = static_cast<int>(rng() % n);
+            const long long v = static_cast<long long>(rng() % 100);
+            tr.set(p, LazySumNode{v, 1});
+            ref[p] = v;
+        } else if (kind == 8) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            tr.reverse(l, r);
+            std::reverse(ref.begin() + l, ref.begin() + r);
+        } else if (kind == 9) {
+            std::array<int, 3> pts{
+                static_cast<int>(rng() % (n + 1)),
+                static_cast<int>(rng() % (n + 1)),
+                static_cast<int>(rng() % (n + 1))
+            };
+            std::sort(pts.begin(), pts.end());
+            tr.rotate(pts[0], pts[1], pts[2]);
+            std::rotate(ref.begin() + pts[0], ref.begin() + pts[1], ref.begin() + pts[2]);
+        } else if (n > 0) {
+            const int p = static_cast<int>(rng() % n);
+            const long long d = static_cast<long long>(rng() % 50);
+            tr.update(p, [&](LazySumNode &x) { x.sum = (x.sum + d) % LAZY_MOD; });
+            ref[p] = (ref[p] + d) % LAZY_MOD;
+        }
+
+        const int nn = static_cast<int>(ref.size());
+        ASSERT_EQ(tr.size(), nn);
+        long long exp_all = 0;
+        for (long long x : ref) exp_all = (exp_all + x) % LAZY_MOD;
+        EXPECT_EQ(tr.all_prod().sum, exp_all);
+        EXPECT_EQ(tr.all_prod().len, nn);
+
+        int l = static_cast<int>(rng() % (nn + 1));
+        int r = static_cast<int>(rng() % (nn + 1));
+        if (l > r) std::swap(l, r);
+        long long exp_sub = 0;
+        for (int i = l; i < r; ++i) exp_sub = (exp_sub + ref[i]) % LAZY_MOD;
+        EXPECT_EQ(tr.prod(l, r).sum, exp_sub);
+        EXPECT_EQ(tr.prod(l, r).len, r - l);
+    }
+
+    // Pending lazy tags + lower_bound / std::ranges::sort
+    constexpr auto min_op = [](long long a, long long b) { return std::min(a, b); };
+    constexpr auto min_e = []() { return std::numeric_limits<long long>::max(); };
+    constexpr auto add_map = [](long long f, long long x) { return x == std::numeric_limits<long long>::max() ? x : x + f; };
+    constexpr auto add_cmp = [](long long f, long long g) { return f + g; };
+    constexpr auto add_id = []() { return 0LL; };
+    using LazyMinTreap = implicit_treap<long long, min_op, min_e, long long, add_map, add_cmp, add_id>;
+
+    LazyMinTreap lmt(std::vector<long long>{10, 20, 30, 40, 50});
+    lmt.all_apply(5); // 15, 25, 35, 45, 55
+    EXPECT_EQ(lmt.lower_bound(35) - lmt.begin(), 2);
+    EXPECT_EQ(lmt.upper_bound(35) - lmt.begin(), 3);
+    lmt.apply(0, 3, 100); // 115, 125, 135, 45, 55
+    std::ranges::sort(lmt);
+    EXPECT_EQ(lmt.to_vector(), (std::vector<long long>{45, 55, 115, 125, 135}));
+    EXPECT_EQ(lmt.all_prod(), 45);
+    EXPECT_EQ(lmt.prod(2, 5), 115);
+}
+
+static bool beats_pred_sum_le_20(const implicit_treap_beats<long long>::summary &s) {
+    return s.sum <= 20;
+}
+
+TEST(ImplicitTreapBeatsTest, EmptyCornerCasesAndSumTypes) {
+    implicit_treap_beats<> empty_tr;
+    EXPECT_TRUE(empty_tr.empty());
+    EXPECT_EQ(empty_tr.size(), 0);
+    EXPECT_EQ(empty_tr.all_sum(), 0);
+    EXPECT_EQ(empty_tr.all_min(), implicit_treap_beats<>::POS_INF);
+    EXPECT_EQ(empty_tr.all_max(), implicit_treap_beats<>::NEG_INF);
+    EXPECT_EQ(empty_tr.prod(0, 0).len, 0);
+    empty_tr.all_chmin(10);
+    empty_tr.all_chmax(-10);
+    empty_tr.all_add(5);
+    empty_tr.all_assign(3);
+    empty_tr.reverse();
+    EXPECT_TRUE(empty_tr.empty());
+
+    // Tricky Beats transitions: 3 values -> chmin & chmax -> assign -> add -> 2 values -> chmin/chmax
+    implicit_treap_beats<> tr(std::vector<long long>{10, 5, 1, 5, 10, 1});
+    tr.all_chmin(7); // 7, 5, 1, 5, 7, 1
+    tr.all_chmax(3); // 7, 5, 3, 5, 7, 3
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{7, 5, 3, 5, 7, 3}));
+    EXPECT_EQ(tr.all_sum(), 30);
+    EXPECT_EQ(tr.all_min(), 3);
+    EXPECT_EQ(tr.all_max(), 7);
+
+    // Collapse to uniform value via chmin/chmax then push via assign branch + add
+    tr.assign(0, 6, 4);
+    tr.all_add(6); // all 10
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{10, 10, 10, 10, 10, 10}));
+    EXPECT_EQ(tr.all_sum(), 60);
+
+    // 2-value subtree transitions (max1 == min2, min1 == max2)
+    tr.assign(0, 3, -5); // -5, -5, -5, 10, 10, 10
+    tr.all_chmin(2);     // -5, -5, -5, 2, 2, 2
+    tr.all_chmax(2);     // 2, 2, 2, 2, 2, 2 (collapses to 1 value via chmax!)
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{2, 2, 2, 2, 2, 2}));
+    EXPECT_EQ(tr.all_sum(), 12);
+    EXPECT_EQ(tr.all_min(), 2);
+    EXPECT_EQ(tr.all_max(), 2);
+
+    // chmin(POS_INF) and chmax(NEG_INF) are safe no-ops
+    tr.all_chmin(implicit_treap_beats<>::POS_INF);
+    tr.all_chmax(implicit_treap_beats<>::NEG_INF);
+    EXPECT_EQ(tr.all_sum(), 12);
+
+    // int elements automatically promote SumT to long long (no overflow)
+    constexpr int big = 1'000'000'000;
+    implicit_treap_beats<int> itr(10, big);
+    EXPECT_EQ(itr.all_sum(), 10LL * big);
+    itr.chmin(0, 5, -big);
+    EXPECT_EQ(itr.all_sum(), 0LL);
+    EXPECT_EQ(itr.min(0, 10), -big);
+    EXPECT_EQ(itr.max(0, 10), big);
+
+    // Explicit __int128 SumT for very large 64-bit sums
+    constexpr long long huge = 4'000'000'000'000'000'000LL;
+    implicit_treap_beats<long long, __int128> htr(5, huge);
+    EXPECT_EQ(htr.all_sum(), static_cast<__int128>(huge) * 5);
+    htr.chmin(0, 2, -huge);
+    EXPECT_EQ(htr.all_sum(), static_cast<__int128>(huge));
+}
+
+TEST(ImplicitTreapBeatsTest, IteratorsProxiesAndBinarySearch) {
+    using Beats = implicit_treap_beats<long long>;
+    static_assert(std::random_access_iterator<Beats::iterator>);
+    static_assert(std::random_access_iterator<Beats::const_iterator>);
+    static_assert(std::ranges::random_access_range<Beats>);
+    static_assert(std::ranges::random_access_range<const Beats>);
+    static_assert(std::indirectly_writable<Beats::iterator, long long>);
+    static_assert(std::sortable<Beats::iterator>);
+    static_assert(std::convertible_to<Beats::iterator, Beats::const_iterator>);
+
+    Beats tr(std::vector<long long>{8, 5, 10, 3, 7});
+    tr.chmin(0, 4, 6); // 6, 5, 6, 3, 7
+    EXPECT_EQ(tr.max_right<beats_pred_sum_le_20>(0), 4); // 6+5+6+3=20 <= 20, +7=27 > 20
+    EXPECT_EQ(tr.min_left<beats_pred_sum_le_20>(5), 2);  // 6+3+7=16 <= 20, 5+6+3+7=21 > 20
+    EXPECT_EQ(tr.min_left(5, [](const Beats::summary &s) { return s.sum <= 20; }), 2);
+    EXPECT_EQ(tr.max_right(0, [](const Beats::summary &s) { return s.min >= 5; }), 3); // 6, 5, 6
+    EXPECT_EQ(tr.min_left(5, [](const Beats::summary &s) { return s.max <= 7; }), 0);
+
+    // Proxy writes and std::ranges::sort while lazy tags are pending
+    tr.all_add(10); // 16, 15, 16, 13, 17
+    tr[0] += 4;     // 20, 15, 16, 13, 17
+    ++tr[3];        // 20, 15, 16, 14, 17
+    EXPECT_EQ(tr.all_sum(), 82);
+    std::ranges::sort(tr);
+    EXPECT_EQ(tr.to_vector(), (std::vector<long long>{14, 15, 16, 17, 20}));
+    EXPECT_EQ(tr.lower_bound(16) - tr.begin(), 2);
+    EXPECT_EQ(tr.upper_bound(16) - tr.begin(), 3);
+    EXPECT_EQ(tr.lower_bound(1, 4, 17) - tr.begin(), 3);
+
+    tr.reverse(); // 20, 17, 16, 15, 14
+    EXPECT_EQ(tr.lower_bound(16, std::greater<>{}) - tr.begin(), 2);
+    EXPECT_EQ(tr.upper_bound(16, std::greater<>{}) - tr.begin(), 3);
+}
+
+TEST(ImplicitTreapBeatsTest, RandomizedStressAgainstNaive) {
+    std::mt19937 rng(20270103);
+    implicit_treap_beats<long long> tr;
+    std::vector<long long> ref;
+
+    auto rand_val = [&]() -> long long {
+        return static_cast<long long>(rng() % 41) - 20;
+    };
+
+    for (int step = 0; step < 1200; ++step) {
+        const int n = static_cast<int>(ref.size());
+        const int kind = static_cast<int>(rng() % 18);
+        if (kind == 0 || (n == 0 && kind < 14)) {
+            const int p = static_cast<int>(rng() % (n + 1));
+            const long long v = rand_val();
+            tr.insert(p, v);
+            ref.insert(ref.begin() + p, v);
+        } else if (kind == 1 && n < 70) {
+            const int p = static_cast<int>(rng() % (n + 1));
+            const int len = static_cast<int>(rng() % 5);
+            std::vector<long long> chunk(static_cast<std::size_t>(len));
+            for (long long &x : chunk) x = rand_val();
+            tr.insert_range(p, chunk);
+            ref.insert(ref.begin() + p, chunk.begin(), chunk.end());
+        } else if (kind == 2 && n > 0) {
+            const int p = static_cast<int>(rng() % n);
+            EXPECT_EQ(tr.erase(p), ref[p]);
+            ref.erase(ref.begin() + p);
+        } else if (kind == 3 && n > 0) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            if (r - l > 6) r = l + 6;
+            tr.erase_range(l, r);
+            ref.erase(ref.begin() + l, ref.begin() + r);
+        } else if (kind == 4) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            const long long x = rand_val();
+            tr.chmin(l, r, x);
+            for (int i = l; i < r; ++i) ref[i] = std::min(ref[i], x);
+        } else if (kind == 5) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            const long long x = rand_val();
+            tr.chmax(l, r, x);
+            for (int i = l; i < r; ++i) ref[i] = std::max(ref[i], x);
+        } else if (kind == 6) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            const long long x = static_cast<long long>(rng() % 11) - 5;
+            tr.add(l, r, x);
+            for (int i = l; i < r; ++i) ref[i] += x;
+        } else if (kind == 7) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            const long long x = rand_val();
+            tr.assign(l, r, x);
+            for (int i = l; i < r; ++i) ref[i] = x;
+        } else if (kind == 8) {
+            const long long x = rand_val();
+            tr.all_chmin(x);
+            for (long long &v : ref) v = std::min(v, x);
+        } else if (kind == 9) {
+            const long long x = rand_val();
+            tr.all_chmax(x);
+            for (long long &v : ref) v = std::max(v, x);
+        } else if (kind == 10) {
+            const long long x = static_cast<long long>(rng() % 11) - 5;
+            tr.all_add(x);
+            for (long long &v : ref) v += x;
+        } else if (kind == 11) {
+            const long long x = rand_val();
+            tr.all_assign(x);
+            std::fill(ref.begin(), ref.end(), x);
+        } else if (kind == 12) {
+            int l = static_cast<int>(rng() % (n + 1));
+            int r = static_cast<int>(rng() % (n + 1));
+            if (l > r) std::swap(l, r);
+            tr.reverse(l, r);
+            std::reverse(ref.begin() + l, ref.begin() + r);
+        } else if (kind == 13) {
+            std::array<int, 3> pts{
+                static_cast<int>(rng() % (n + 1)),
+                static_cast<int>(rng() % (n + 1)),
+                static_cast<int>(rng() % (n + 1))
+            };
+            std::sort(pts.begin(), pts.end());
+            tr.rotate(pts[0], pts[1], pts[2]);
+            std::rotate(ref.begin() + pts[0], ref.begin() + pts[1], ref.begin() + pts[2]);
+        } else if (kind == 14 && n > 0) {
+            const int p = static_cast<int>(rng() % n);
+            const long long v = rand_val();
+            tr.set(p, v);
+            ref[p] = v;
+        } else if (kind == 15 && n > 0) {
+            const int p = static_cast<int>(rng() % n);
+            const long long d = static_cast<long long>(rng() % 11) - 5;
+            tr[p] += d;
+            ref[p] += d;
+        } else if (kind == 16) {
+            const long long v = rand_val();
+            tr.push_front(v);
+            ref.insert(ref.begin(), v);
+        } else if (n > 0) {
+            EXPECT_EQ(tr.pop_back(), ref.back());
+            ref.pop_back();
+        }
+
+        const int nn = static_cast<int>(ref.size());
+        ASSERT_EQ(tr.size(), nn);
+
+        long long exp_all_sum = 0;
+        long long exp_all_min = implicit_treap_beats<long long>::POS_INF;
+        long long exp_all_max = implicit_treap_beats<long long>::NEG_INF;
+        for (long long v : ref) {
+            exp_all_sum += v;
+            exp_all_min = std::min(exp_all_min, v);
+            exp_all_max = std::max(exp_all_max, v);
+        }
+        EXPECT_EQ(tr.all_sum(), exp_all_sum);
+        EXPECT_EQ(tr.all_min(), exp_all_min);
+        EXPECT_EQ(tr.all_max(), exp_all_max);
+
+        int l = static_cast<int>(rng() % (nn + 1));
+        int r = static_cast<int>(rng() % (nn + 1));
+        if (l > r) std::swap(l, r);
+        long long exp_sum = 0;
+        long long exp_min = implicit_treap_beats<long long>::POS_INF;
+        long long exp_max = implicit_treap_beats<long long>::NEG_INF;
+        for (int i = l; i < r; ++i) {
+            exp_sum += ref[i];
+            exp_min = std::min(exp_min, ref[i]);
+            exp_max = std::max(exp_max, ref[i]);
+        }
+        const auto p = tr.prod(l, r);
+        EXPECT_EQ(p.sum, exp_sum);
+        EXPECT_EQ(p.min, exp_min);
+        EXPECT_EQ(p.max, exp_max);
+        EXPECT_EQ(p.len, r - l);
+        EXPECT_EQ(tr.sum(l, r), exp_sum);
+        EXPECT_EQ(tr.min(l, r), exp_min);
+        EXPECT_EQ(tr.max(l, r), exp_max);
+
+        if (step % 40 == 0) {
+            EXPECT_EQ(tr.to_vector(), ref);
+            const int idx = static_cast<int>(rng() % (nn + 1));
+            const long long thr = rand_val();
+            int exp_r = idx;
+            while (exp_r < nn && ref[exp_r] >= thr) ++exp_r;
+            EXPECT_EQ(tr.max_right(idx, [&](const auto &s) { return s.min >= thr; }), exp_r);
+
+            int exp_l = idx;
+            while (exp_l > 0 && ref[exp_l - 1] <= thr) --exp_l;
+            EXPECT_EQ(tr.min_left(idx, [&](const auto &s) { return s.max <= thr; }), exp_l);
+        }
+    }
+    EXPECT_EQ(tr.to_vector(), ref);
+}
+
+TEST(ImplicitTreapBeatsTest, MediumScalePerformanceSmoke) {
+    constexpr int N = 20000;
+    std::vector<long long> init(N);
+    std::iota(init.begin(), init.end(), 1LL);
+    implicit_treap_beats<long long> tr(init);
+    EXPECT_EQ(tr.all_sum(), 1LL * N * (N + 1) / 2);
+
+    tr.chmin(0, N, 10000);
+    EXPECT_EQ(tr.all_max(), 10000);
+    tr.chmax(0, N, 5000);
+    EXPECT_EQ(tr.all_min(), 5000);
+    tr.add(0, N / 2, 100);
+    tr.reverse(1000, 15000);
+    tr.rotate(0, N / 3, N);
+    EXPECT_EQ(tr.size(), N);
+    EXPECT_EQ(tr.all_prod().len, N);
+}
+
 } // namespace

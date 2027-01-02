@@ -28,6 +28,20 @@ TEST(UmbrellaAllTest, AllHeadersComposeCleanly) {
     tr.reverse();
     EXPECT_EQ(tr.to_vector(), (std::vector<int>{3, 2, 1}));
 
+    constexpr auto add_op = [](long long a, long long b) { return std::min(a, b); };
+    constexpr auto add_e = []() { return INF_LL; };
+    constexpr auto add_map = [](long long f, long long x) { return x == INF_LL ? x : x + f; };
+    constexpr auto add_cmp = [](long long f, long long g) { return f + g; };
+    constexpr auto add_id = []() { return 0LL; };
+    implicit_treap<long long, add_op, add_e, long long, add_map, add_cmp, add_id> ltr(std::vector<long long>{5, 2, 8});
+    ltr.apply(0, 2, 3);
+    EXPECT_EQ(ltr.all_prod(), 5);
+
+    implicit_treap_beats<long long> btr(std::vector<long long>{10, 4, 8});
+    btr.chmin(0, 3, 6);
+    EXPECT_EQ(btr.all_sum(), 16);
+    EXPECT_EQ(btr.all_max(), 6);
+
     sorted_implicit_treap<int> st(std::vector<int>{3, 1, 2});
     EXPECT_EQ(st.to_vector(), (std::vector<int>{1, 2, 3}));
 

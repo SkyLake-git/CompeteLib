@@ -2,6 +2,7 @@
 #include <concepts>
 #include <ranges>
 #include <type_traits>
+#include <utility>
 
 template<typename T>
 concept Arithmetic = std::is_arithmetic_v<T>;
@@ -13,14 +14,26 @@ template<typename T>
 concept FloatingPoint = std::is_floating_point_v<T>;
 
 template<typename F, typename... Args>
-concept Callable = std::invocable<F, Args...>;
+concept Callable = requires(F &&f, Args &&...args) {
+    std::forward<F>(f)(std::forward<Args>(args)...);
+};
 
 template<typename F, typename R, typename... Args>
-concept Function = std::invocable<F, Args...> &&
-                   std::is_invocable_r_v<R, F, Args...>;
+concept Function = Callable<F, Args...> && (
+    std::is_void_v<R> ||
+    requires(F &&f, Args &&...args) {
+        { std::forward<F>(f)(std::forward<Args>(args)...) } -> std::convertible_to<R>;
+    }
+);
 
 template<typename F, typename... Args>
-concept Predicate = std::predicate<F, Args...>;
+concept Predicate = Function<F, bool, Args...>;
+
+template<typename C, typename A, typename B = A>
+concept Comparator = Predicate<C, const A &, const B &>;
+
+template<typename C, typename A, typename B = A>
+concept BiComparator = Comparator<C, A, B> && Comparator<C, B, A>;
 
 template<typename R>
 concept InputRange = std::ranges::input_range<R>;

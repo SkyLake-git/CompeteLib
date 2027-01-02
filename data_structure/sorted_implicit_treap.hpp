@@ -5,24 +5,20 @@
 /**
  * 常にソート順を維持する Implicit Treap (順序統計量・モノイド集約対応 multiset)
  *
- * すべての挿入・削除操作で Compare によるソート順を常に保ちます。
- * - k 番目アクセス (get / operator[])、insert / insert_unique / erase_one / erase_all / erase_at、
+ * - k 番目アクセス、insert / insert_unique / erase_one / erase_all / erase_at / replace_at、
  *   lower_bound / upper_bound / contains / count をすべて期待 O(log N) で実行
  * - op, e を指定すると、ソート済み列上の区間集約 (prod / all_prod) や二分探索 (max_right / min_left) も利用可能
  */
 template<
     class S,
     class Compare = std::less<>,
-    auto op = detail::implicit_treap_default_tag{},
-    auto e = detail::implicit_treap_default_tag{}
+    auto op = nullptr,
+    auto e = nullptr
 >
 struct sorted_implicit_treap {
     static constexpr bool has_monoid = implicit_treap<S, op, e>::has_monoid;
-
-    static_assert(
-        Predicate<const Compare&, const S&, const S&>,
-        "sorted_implicit_treap: Compare must be invocable as bool(const S &, const S &)"
-    );
+    static_assert(Comparator<const Compare &, S>,
+                  "sorted_implicit_treap: Compare must be callable as bool(const S &, const S &)");
 
 private:
     implicit_treap<S, op, e> tree;
@@ -37,7 +33,7 @@ public:
     explicit sorted_implicit_treap(Compare c) : comp(std::move(c)) {}
     explicit sorted_implicit_treap(int n, const S &val, Compare c = {}) : tree(n, val), comp(std::move(c)) {}
     explicit sorted_implicit_treap(std::vector<S> v, Compare c = {}) : comp(std::move(c)) {
-        std::stable_sort(v.begin(), v.end(), comp);
+        std::ranges::stable_sort(v, comp);
         tree = implicit_treap<S, op, e>(v);
     }
 
@@ -50,11 +46,7 @@ public:
     void reserve(std::size_t n) { tree.reserve(n); }
     void clear() { tree.clear(); }
 
-    // ソート順で p 番目の要素 (0-indexed) を取得: 期待 O(log N)
     [[nodiscard]] S get(int p) const { return tree.get(p); }
-
-    // ソート順を壊さないことを呼び出し側で保証して p 番目の要素を変更可能で取得: 期待 O(log N)
-    // has_monoid == false なら S&、has_monoid == true なら集約値を自動更新する reference_proxy を返す
     [[nodiscard]] reference get_mut_unchecked(int p) { return tree[p]; }
     [[nodiscard]] S operator[](int p) const { return tree.get(p); }
     [[nodiscard]] S front() const { return tree.front(); }
@@ -62,116 +54,88 @@ public:
 
     // ソート順を保つ位置に安定挿入し、挿入位置を返す: 期待 O(log N)
     int insert(S val) {
-        const auto &ct = tree;
-        const int pos = static_cast<int>(ct.upper_bound(val, comp) - ct.begin());
+        const int pos = static_cast<int>(upper_bound(val) - begin());
         tree.insert(pos, std::move(val));
         return pos;
     }
 
     // 等価な要素が存在しない場合のみ挿入し、挿入されたかを返す: 期待 O(log N)
     bool insert_unique(S val) {
-        const auto &ct = tree;
-        const auto it = ct.lower_bound(val, comp);
-        if (it != ct.end() && !std::invoke(comp, val, *it)) return false;
-        tree.insert(static_cast<int>(it - ct.begin()), std::move(val));
+        const auto it = lower_bound(val);
+        if (it != end() && !comp(val, *it)) return false;
+        tree.insert(static_cast<int>(it - begin()), std::move(val));
         return true;
     }
 
-    // 複数要素をソート順を保って追加: 空なら O(|v| log |v|)、非空なら期待 O(|v| log(N + |v|))
+    // 複数要素をソート順を保って追加
     void insert_range(const std::vector<S> &v) {
         if (v.empty()) return;
         if (tree.empty()) {
-            std::vector<S> sorted_v = v;
-            std::stable_sort(sorted_v.begin(), sorted_v.end(), comp);
-            tree = implicit_treap<S, op, e>(sorted_v);
+            std::vector<S> sv = v;
+            std::ranges::stable_sort(sv, comp);
+            tree = implicit_treap<S, op, e>(sv);
             return;
         }
         tree.reserve(static_cast<std::size_t>(tree.size()) + v.size());
         for (const S &x : v) insert(x);
     }
 
-    // key と等価な要素を 1 つ削除 (削除できたか返す): 期待 O(log N)
-    template<class Key = S>
-        requires (Predicate<const Compare&, const S&, const Key&> && Predicate<const Compare&, const Key&, const S&>)
+    // key と等価な要素を 1 つ削除: 期待 O(log N)
+    template<class Key = S> requires BiComparator<const Compare &, S, Key>
     bool erase_one(const Key &key) {
-        const auto &ct = tree;
-        const auto it = ct.lower_bound(key, comp);
-        if (it == ct.end() || std::invoke(comp, key, *it)) return false;
-        tree.erase(static_cast<int>(it - ct.begin()));
+        const auto it = lower_bound(key);
+        if (it == end() || comp(key, *it)) return false;
+        tree.erase(static_cast<int>(it - begin()));
         return true;
     }
 
-    // key と等価な要素をすべて削除し、削除個数を返す: 期待 O(削除数 + log N)
-    template<class Key = S>
-        requires (Predicate<const Compare&, const S&, const Key&> && Predicate<const Compare&, const Key&, const S&>)
+    // key と等価な要素をすべて削除し個数を返す: 期待 O(削除数 + log N)
+    template<class Key = S> requires BiComparator<const Compare &, S, Key>
     int erase_all(const Key &key) {
-        const auto &ct = tree;
-        const int l = static_cast<int>(ct.lower_bound(key, comp) - ct.begin());
-        const int r = static_cast<int>(ct.upper_bound(key, comp) - ct.begin());
+        const int l = static_cast<int>(lower_bound(key) - begin());
+        const int r = static_cast<int>(upper_bound(key) - begin());
         tree.erase_range(l, r);
         return r - l;
     }
 
-    // ソート順で p 番目の要素を削除して返す: 期待 O(log N)
     S erase_at(int p) { return tree.erase(p); }
-
-    // ソート順で p 番目の要素を val で置き換え、新しい挿入位置を返す: 期待 O(log N)
-    int replace_at(int p, S val) {
-        tree.erase(p);
-        return insert(std::move(val));
-    }
-
-    // ソート順の区間 [l, r) を一括削除: 期待 O((r - l) + log N)
+    int replace_at(int p, S val) { tree.erase(p); return insert(std::move(val)); }
     void erase_range(int l, int r) { tree.erase_range(l, r); }
-
     S pop_front() { return tree.pop_front(); }
     S pop_back() { return tree.pop_back(); }
 
-    // !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
-    template<class Key = S> requires Predicate<const Compare&, const S&, const Key&>
+    // 二分探索: 期待 O(log N)
+    template<class Key = S> requires Comparator<const Compare &, S, Key>
     [[nodiscard]] const_iterator lower_bound(const Key &key) const { return tree.lower_bound(key, comp); }
-
-    // 区間 [l, r) 内で !comp(a[i], key) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
-    template<class Key = S> requires Predicate<const Compare&, const S&, const Key&>
+    template<class Key = S> requires Comparator<const Compare &, S, Key>
     [[nodiscard]] const_iterator lower_bound(int l, int r, const Key &key) const { return tree.lower_bound(l, r, key, comp); }
-
-    // comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ end()): 期待 O(log N)
-    template<class Key = S> requires Predicate<const Compare&, const Key&, const S&>
+    template<class Key = S> requires Comparator<const Compare &, Key, S>
     [[nodiscard]] const_iterator upper_bound(const Key &key) const { return tree.upper_bound(key, comp); }
-
-    // 区間 [l, r) 内で comp(key, a[i]) となる最小の要素を指すイテレータ (存在しなければ begin() + r): 期待 O(log N)
-    template<class Key = S> requires Predicate<const Compare&, const Key&, const S&>
+    template<class Key = S> requires Comparator<const Compare &, Key, S>
     [[nodiscard]] const_iterator upper_bound(int l, int r, const Key &key) const { return tree.upper_bound(l, r, key, comp); }
 
-    // key と等価な要素が含まれるか判定: 期待 O(log N)
-    template<class Key = S>
-        requires (Predicate<const Compare&, const S&, const Key&> && Predicate<const Compare&, const Key&, const S&>)
+    template<class Key = S> requires BiComparator<const Compare &, S, Key>
     [[nodiscard]] bool contains(const Key &key) const {
-        const auto it = tree.lower_bound(key, comp);
-        return it != tree.end() && !std::invoke(comp, key, *it);
+        const auto it = lower_bound(key);
+        return it != end() && !comp(key, *it);
     }
 
-    // key と等価な要素の個数を返す: 期待 O(log N)
-    template<class Key = S>
-        requires (Predicate<const Compare&, const S&, const Key&> && Predicate<const Compare&, const Key&, const S&>)
+    template<class Key = S> requires BiComparator<const Compare &, S, Key>
     [[nodiscard]] int count(const Key &key) const {
-        return static_cast<int>(tree.upper_bound(key, comp) - tree.lower_bound(key, comp));
+        return static_cast<int>(upper_bound(key) - lower_bound(key));
     }
 
-    // ソート順の区間 [l, r) のモノイド積を取得: 期待 O(log N)
     [[nodiscard]] S prod(int l, int r) const requires has_monoid { return tree.prod(l, r); }
-
-    // 全要素のモノイド積を取得: O(1)
     [[nodiscard]] S all_prod() const requires has_monoid { return tree.all_prod(); }
 
-    template<class Pred> requires (has_monoid && Predicate<Pred&, S>)
+    template<class Pred> requires (has_monoid && Predicate<Pred &, const S &>)
     [[nodiscard]] int max_right(int l, Pred &&pred) const { return tree.max_right(l, std::forward<Pred>(pred)); }
-    template<auto pred> requires (has_monoid && Predicate<decltype(pred), S>)
+    template<auto pred> requires (has_monoid && Predicate<decltype(pred), const S &>)
     [[nodiscard]] int max_right(int l) const { return tree.template max_right<pred>(l); }
 
-    template<class Pred> requires (has_monoid && Predicate<Pred&, S>)
+    template<class Pred> requires (has_monoid && Predicate<Pred &, const S &>)
     [[nodiscard]] int min_left(int r, Pred &&pred) const { return tree.min_left(r, std::forward<Pred>(pred)); }
-    template<auto pred> requires (has_monoid && Predicate<decltype(pred), S>)
+    template<auto pred> requires (has_monoid && Predicate<decltype(pred), const S &>)
     [[nodiscard]] int min_left(int r) const { return tree.template min_left<pred>(r); }
 
     [[nodiscard]] std::vector<S> to_vector() const { return tree.to_vector(); }
