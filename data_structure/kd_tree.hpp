@@ -31,13 +31,22 @@ protected:
         T min_x{}, max_x{}, min_y{}, max_y{};
 
         void expand(const vec2<T> &p) {
-            min_x = std::min(min_x, p.x); max_x = std::max(max_x, p.x);
-            min_y = std::min(min_y, p.y); max_y = std::max(max_y, p.y);
+            min_x = std::min(min_x, p.x);
+            max_x = std::max(max_x, p.x);
+            min_y = std::min(min_y, p.y);
+            max_y = std::max(max_y, p.y);
         }
     };
 
     template<Arithmetic R>
-    using dist_t = std::conditional_t<std::is_floating_point_v<T> || std::is_floating_point_v<R>, long double, long long>;
+    using dist_t = std::conditional_t<std::is_floating_point_v < T>
+    ||
+    std::is_floating_point_v<R>
+    ,
+    long double
+    ,
+    long long
+    >;
 
     std::vector<vec2<T>> points;
     mutable std::vector<node> nodes;
@@ -94,8 +103,10 @@ private:
 
     int rebuild_subtree(int u) const {
         const int n = nodes[u].size;
-        std::vector<int> nids; std::vector<unsigned int> pids;
-        nids.reserve(std::size_t(n)); pids.reserve(std::size_t(n));
+        std::vector<int> nids;
+        std::vector<unsigned int> pids;
+        nids.reserve(std::size_t(n));
+        pids.reserve(std::size_t(n));
         collect_subtree(u, nids, pids);
         return build_into(nids, pids, 0, n);
     }
@@ -104,7 +115,10 @@ private:
         const vec2<T> &p = points[pid];
         const int nid = static_cast<int>(nodes.size());
         nodes.push_back({pid, -1, -1, 1, false, p.x, p.x, p.y, p.y});
-        if (root == -1) { root = nid; return; }
+        if (root == -1) {
+            root = nid;
+            return;
+        }
 
         std::vector<std::pair<int, bool>> path;
         for (int cur = root;;) {
@@ -115,7 +129,11 @@ private:
             const bool right = nd.split_y ? (p.y >= cp.y) : (p.x >= cp.x);
             path.emplace_back(cur, right);
             int &ch = right ? nd.right : nd.left;
-            if (ch == -1) { nodes[nid].split_y = !nd.split_y; ch = nid; break; }
+            if (ch == -1) {
+                nodes[nid].split_y = !nd.split_y;
+                ch = nid;
+                break;
+            }
             cur = ch;
         }
         for (std::size_t i = 0; i < path.size(); ++i) {
@@ -131,15 +149,18 @@ private:
 
     void ensure_built() const {
         if (pending.empty()) return;
-        if (root == -1 || pending.size() * 2 >= nodes.size()) { build(); return; }
-        for (unsigned int pid : pending) insert_one(pid);
+        if (root == -1 || pending.size() * 2 >= nodes.size()) {
+            build();
+            return;
+        }
+        for (unsigned int pid: pending) insert_one(pid);
         pending.clear();
     }
 
     template<DistanceAlgo C, Arithmetic D>
     D calc_bbox_distance(const vec2<T> &p, const node &nd) const {
-        const D dx = std::abs(static_cast<D>(p.x) - std::clamp<D>(p.x, nd.min_x, nd.max_x));
-        const D dy = std::abs(static_cast<D>(p.y) - std::clamp<D>(p.y, nd.min_y, nd.max_y));
+        const D dx = std::abs(static_cast<D>(p.x) - std::clamp < D > (p.x, nd.min_x, nd.max_x));
+        const D dy = std::abs(static_cast<D>(p.y) - std::clamp < D > (p.y, nd.min_y, nd.max_y));
         return combine_dist<C>(dx, dy);
     }
 
@@ -162,8 +183,11 @@ private:
         if (u == -1) return;
         const node &nd = nodes[u];
         if (calc_bbox_distance<C, D>(p, nd) > limit) return;
-        if (is_bbox_inside<C, D>(p, nd, range, limit)) { collect_all(u, res); return; }
-        if (calc_vec_distance<C, T, D>(p, points[nd.point_id]) <= limit) res.push_back(nd.point_id);
+        if (is_bbox_inside<C, D>(p, nd, range, limit)) {
+            collect_all(u, res);
+            return;
+        }
+        if (calc_vec_distance < C, T, D > (p, points[nd.point_id]) <= limit) res.push_back(nd.point_id);
         search_range<C, D>(nd.left, p, range, limit, res);
         search_range<C, D>(nd.right, p, range, limit, res);
     }
@@ -172,15 +196,21 @@ private:
     void search_nearest_dfs(int u, const vec2<T> &p, D limit, D &best, bool &found, Visit &visit) const {
         if (u == -1) return;
         const node &nd = nodes[u];
-        const D d = calc_vec_distance<C, T, D>(p, points[nd.point_id]);
+        const D d = calc_vec_distance < C, T, D>(p, points[nd.point_id]);
         if (!HasLimit || d <= limit) {
-            if (!found || d < best) { best = d; found = true; visit(nd.point_id, true); }
-            else if constexpr (Ties) { if (d == best) visit(nd.point_id, false); }
+            if (!found || d < best) {
+                best = d;
+                found = true;
+                visit(nd.point_id, true);
+            } else if constexpr (Ties) { if (d == best) visit(nd.point_id, false); }
         }
         int c1 = nd.left, c2 = nd.right;
-        D d1 = c1 != -1 ? calc_bbox_distance<C, D>(p, nodes[c1]) : std::numeric_limits<D>::max();
-        D d2 = c2 != -1 ? calc_bbox_distance<C, D>(p, nodes[c2]) : std::numeric_limits<D>::max();
-        if (d2 < d1) { std::swap(c1, c2); std::swap(d1, d2); }
+        D d1 = c1 != -1 ? calc_bbox_distance<C, D>(p, nodes[c1]) : std::numeric_limits < D > ::max();
+        D d2 = c2 != -1 ? calc_bbox_distance<C, D>(p, nodes[c2]) : std::numeric_limits < D > ::max();
+        if (d2 < d1) {
+            std::swap(c1, c2);
+            std::swap(d1, d2);
+        }
         auto go = [&](int ch, D dc) {
             if (ch == -1 || (HasLimit && dc > limit)) return;
             if (!found || (Ties ? dc <= best : dc < best)) search_nearest_dfs<C, D, Ties, HasLimit>(ch, p, limit, best, found, visit);
@@ -201,7 +231,10 @@ private:
         bool found = false;
         if constexpr (Ties) {
             std::vector<unsigned int> res;
-            auto on = [&](unsigned int id, bool nw) { if (nw) res.clear(); res.push_back(id); };
+            auto on = [&](unsigned int id, bool nw) {
+                if (nw) res.clear();
+                res.push_back(id);
+            };
             if (!HasLimit || calc_bbox_distance<C, D>(p, nodes[root]) <= limit) search_nearest_dfs<C, D, true, HasLimit>(root, p, limit, best, found, on);
             return res;
         } else {
@@ -228,10 +261,15 @@ public:
     void build() const {
         pending.clear();
         const int n = static_cast<int>(points.size());
-        if (n == 0) { nodes.clear(); root = -1; return; }
-        nodes.resize(std::size_t(n));
-        std::vector<int> nids(std::size_t(n));
-        std::vector<unsigned int> pids(std::size_t(n));
+        if (n == 0) {
+            nodes.clear();
+            root = -1;
+            return;
+        }
+        const auto sz = static_cast<std::size_t>(n);
+        nodes.resize(sz);
+        std::vector<int> nids(sz);
+        std::vector<unsigned int> pids(sz);
         std::iota(nids.begin(), nids.end(), 0);
         std::iota(pids.begin(), pids.end(), 0u);
         root = build_into(nids, pids, 0, n);
@@ -250,10 +288,13 @@ public:
 
     template<DistanceAlgo C, Arithmetic R>
     std::vector<unsigned int> query_range_nearest(const vec2<T> &pos, R range) const { return nearest_impl<C, true, true>(pos, range); }
+
     template<DistanceAlgo C, Arithmetic R>
     std::optional<unsigned int> get_range_nearest(const vec2<T> &pos, R range) const { return nearest_impl<C, false, true>(pos, range); }
+
     template<DistanceAlgo C>
     std::vector<unsigned int> query_nearest(const vec2<T> &pos) const { return nearest_impl<C, true, false>(pos); }
+
     template<DistanceAlgo C>
     std::optional<unsigned int> get_nearest(const vec2<T> &pos) const { return nearest_impl<C, false, false>(pos); }
 };

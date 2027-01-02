@@ -14,7 +14,9 @@ namespace graph {
     struct edge {
         int from, to;
         T val;
-        explicit edge(int f = -1, int t = -1, T v = -1) : from(f), to(t), val(v) {}
+
+        explicit edge(int f = -1, int t = -1, T v = -1) : from(f), to(t), val(v) {
+        }
     };
 
     template<class T>
@@ -33,15 +35,19 @@ namespace graph {
             finished.assign(g.size(), false);
             history.clear();
         }
+
         void init(const std::vector<std::vector<edge<T>>> &&) = delete;
 
         int dfs(int v, const edge<T> &e, bool no_rev = true) {
             assert(G != nullptr);
             seen[v] = true;
             history.push_back(e);
-            for (const auto &e2 : (*G)[v]) {
+            for (const auto &e2: (*G)[v]) {
                 if ((no_rev && e2.to == e.from) || finished[e2.to]) continue;
-                if (seen[e2.to]) { history.push_back(e2); return e2.to; }
+                if (seen[e2.to]) {
+                    history.push_back(e2);
+                    return e2.to;
+                }
                 if (int pos = dfs(e2.to, e2, no_rev); pos != -1) return pos;
             }
             finished[v] = true;
@@ -88,7 +94,10 @@ namespace graph::functional {
         while (s != f) s = g[s], f = g[g[f]];
         std::vector<int> res;
         int st = s;
-        do { res.push_back(s); s = g[s]; } while (s != st);
+        do {
+            res.push_back(s);
+            s = g[s];
+        } while (s != st);
         return res;
     }
 }

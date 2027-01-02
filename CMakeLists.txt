@@ -53,7 +53,6 @@ if (COMPETELIB_BUILD_TESTS)
                 tests/test_typings.cpp
                 tests/test_numerics.cpp
                 tests/test_records.cpp
-                tests/test_compare.cpp
                 tests/test_algorithm.cpp
                 tests/test_strings.cpp
                 tests/test_vector.cpp

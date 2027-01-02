@@ -24,12 +24,13 @@ struct abstract_sequential_state {
 
         template<class F>
             requires (!std::same_as<std::remove_cvref_t<F>, emitter>) &&
-                     std::invocable<F &, Operation>
+                     std::invocable<F&, Operation>
         emitter(F &&callback) noexcept
             : ctx(const_cast<void *>(static_cast<const void *>(std::addressof(callback)))),
               fn([](void *p, Operation operation) {
                   (*static_cast<std::remove_reference_t<F> *>(p))(std::move(operation));
-              }) {}
+              }) {
+        }
 
         void operator()(Operation operation) const {
             fn(ctx, std::move(operation));

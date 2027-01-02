@@ -184,7 +184,8 @@ void euler_tour(T n, T root, Explorer &&explore, PreApplier &&apply_pre, PostApp
  */
 template<Arithmetic Count = long long, NonCStringRange R, class Pred = std::equal_to<>>
     requires Predicate<Pred&, const std::ranges::range_value_t<R>&, const std::ranges::range_value_t<R>&>
-std::vector<std::pair<std::ranges::range_value_t<R>, Count>> run_length_encode(R &&range, Pred &&eq = {}) {
+std::vector<std::pair<std::ranges::range_value_t<R>, Count>>
+run_length_encode(R &&range, Pred &&eq = {}) {
     using T = std::ranges::range_value_t<R>;
     std::vector<std::pair<T, Count>> res;
     for (auto &&x: range) {

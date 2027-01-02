@@ -38,13 +38,16 @@ constexpr T combination(T n, T r) {
 }
 
 // n+1C2
-template<Arithmetic T> constexpr T partitions(T n) { return n * (n + 1) / 2; }
-template<Integral T> constexpr T sum_seq(T a, T l, T n) { return (a + l) * n / 2; }
+template<Arithmetic T>
+constexpr T partitions(T n) { return n * (n + 1) / 2; }
+
+template<Integral T>
+constexpr T sum_seq(T a, T l, T n) { return (a + l) * n / 2; }
 
 // n の k 乗を整数型で求める (繰り返し2乗法)
 template<Integral T, Integral U = T>
 constexpr T powi(T n, U k) {
-    if constexpr (std::is_signed_v<U>) assert(k >= 0);
+    if constexpr (std::is_signed_v < U >) assert(k >= 0);
     T res = 1;
     for (; k > 0; k >>= 1) {
         if (k & 1) res *= n;
@@ -80,12 +83,21 @@ bool is_inside_bounds(T x, T y, T w, T h) { return x >= 0 && y >= 0 && x < w && 
 
 // bit の nbit 目が 1 かどうか判定する
 // 0 <= nbit < 63
-inline bool bit_has(long long bit, int nbit) { assert(0 <= nbit && nbit < 63); return bit & (1LL << nbit); }
+inline bool bit_has(long long bit, int nbit) {
+    assert(0 <= nbit && nbit < 63);
+    return bit & (1LL << nbit);
+}
 
 // bit の nbit 目を立てる
 // 0 <= nbit < 63
-inline long long bit_set(long long bit, int nbit) { assert(0 <= nbit && nbit < 63); return bit | (1LL << nbit); }
+inline long long bit_set(long long bit, int nbit) {
+    assert(0 <= nbit && nbit < 63);
+    return bit | (1LL << nbit);
+}
 
 // bit の nbit 目を 0 にする
 // 0 <= nbit < 63
-inline long long bit_reset(long long bit, int nbit) { assert(0 <= nbit && nbit < 63); return bit & ~(1LL << nbit); }
+inline long long bit_reset(long long bit, int nbit) {
+    assert(0 <= nbit && nbit < 63);
+    return bit & ~(1LL << nbit);
+}
