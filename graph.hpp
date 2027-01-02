@@ -14,49 +14,35 @@ namespace graph {
     struct edge {
         int from, to;
         T val;
-
-        explicit edge(int f = -1, int t = -1, T v = -1) : from(f), to(t), val(v) {
-        }
+        explicit edge(int f = -1, int t = -1, T v = -1) : from(f), to(t), val(v) {}
     };
 
     template<class T>
     struct cycle_detector {
         const std::vector<std::vector<edge<T>>> *G = nullptr;
-
         std::vector<bool> seen, finished;
         std::vector<edge<T>> history;
 
         cycle_detector() = default;
-
-        explicit cycle_detector(const std::vector<std::vector<edge<T>>> &graph) { init(graph); }
-
+        explicit cycle_detector(const std::vector<std::vector<edge<T>>> &g) { init(g); }
         explicit cycle_detector(const std::vector<std::vector<edge<T>>> &&) = delete;
 
-        void init(const std::vector<std::vector<edge<T>>> &graph) {
-            G = &graph;
-            seen.assign(graph.size(), false);
-            finished.assign(graph.size(), false);
+        void init(const std::vector<std::vector<edge<T>>> &g) {
+            G = &g;
+            seen.assign(g.size(), false);
+            finished.assign(g.size(), false);
             history.clear();
         }
-
         void init(const std::vector<std::vector<edge<T>>> &&) = delete;
 
-        int dfs(int v, const edge<T> &e, bool is_prohibit_reverse = true) {
+        int dfs(int v, const edge<T> &e, bool no_rev = true) {
             assert(G != nullptr);
             seen[v] = true;
             history.push_back(e);
-            for (const edge<T> &e2: (*G)[v]) {
-                if (is_prohibit_reverse && e2.to == e.from) continue;
-
-                if (finished[e2.to]) continue;
-
-                if (seen[e2.to] && !finished[e2.to]) {
-                    history.push_back(e2);
-                    return e2.to;
-                }
-
-                int pos = this->dfs(e2.to, e2, is_prohibit_reverse);
-                if (pos != -1) return pos;
+            for (const auto &e2 : (*G)[v]) {
+                if ((no_rev && e2.to == e.from) || finished[e2.to]) continue;
+                if (seen[e2.to]) { history.push_back(e2); return e2.to; }
+                if (int pos = dfs(e2.to, e2, no_rev); pos != -1) return pos;
             }
             finished[v] = true;
             history.pop_back();
@@ -64,17 +50,15 @@ namespace graph {
         }
 
         std::vector<edge<T>> reconstruct(int pos) {
-            std::vector<edge<T>> cycle;
-
+            std::vector<edge<T>> cyc;
             while (!history.empty()) {
-                const edge<T> &e = history.back();
-                cycle.push_back(e);
+                const auto e = history.back();
                 history.pop_back();
+                cyc.push_back(e);
                 if (e.from == pos) break;
             }
-
-            std::reverse(cycle.begin(), cycle.end());
-            return cycle;
+            std::ranges::reverse(cyc);
+            return cyc;
         }
 
         /**
@@ -83,14 +67,12 @@ namespace graph {
          */
         std::vector<edge<T>> detect(bool is_prohibit_reverse) {
             assert(G != nullptr);
-            int pos = -1;
-            for (int v = 0; v < static_cast<int>(G->size()) && pos == -1; ++v) {
+            for (int v = 0; v < static_cast<int>(G->size()); ++v) {
                 if (seen[v]) continue;
                 history.clear();
-                pos = this->dfs(v, edge<T>(), is_prohibit_reverse);
-                if (pos != -1) return this->reconstruct(pos);
+                if (int pos = dfs(v, edge<T>(), is_prohibit_reverse); pos != -1) return reconstruct(pos);
             }
-            return std::vector<edge<T>>();
+            return {};
         }
     };
 }
@@ -101,28 +83,19 @@ namespace graph::functional {
      * @param graph 各頂点からちょうど1つの頂点へ向かう functional graph。
      *              空のグラフ、および各要素が有効な頂点番号を指さない入力は未定義です。
      */
-    inline std::vector<int> detect_cycle(const std::vector<int> &graph) {
-        int slow = graph[0];
-        int fast = graph[graph[0]];
-        while (slow != fast) {
-            slow = graph[slow];
-            fast = graph[graph[fast]];
-        }
-
+    inline std::vector<int> detect_cycle(const std::vector<int> &g) {
+        int s = g[0], f = g[g[0]];
+        while (s != f) s = g[s], f = g[g[f]];
         std::vector<int> res;
-        int start = slow;
-        do {
-            res.push_back(slow);
-            slow = graph[slow];
-        } while (slow != start);
+        int st = s;
+        do { res.push_back(s); s = g[s]; } while (s != st);
         return res;
     }
 }
 
 namespace graph::directed {
-    inline std::vector<edge<int>> detect_cycle(const std::vector<std::vector<edge<int>>> &graph) {
-        cycle_detector detector(graph);
-        return detector.detect(false);
+    inline std::vector<edge<int>> detect_cycle(const std::vector<std::vector<edge<int>>> &g) {
+        return cycle_detector(g).detect(false);
     }
 }
 
@@ -132,8 +105,7 @@ namespace graph::undirected {
      *
      * 親頂点への辺は頂点番号だけで除外するため、多重辺を含むグラフには対応していません。
      */
-    inline std::vector<edge<int>> detect_cycle(const std::vector<std::vector<edge<int>>> &graph) {
-        cycle_detector detector(graph);
-        return detector.detect(true);
+    inline std::vector<edge<int>> detect_cycle(const std::vector<std::vector<edge<int>>> &g) {
+        return cycle_detector(g).detect(true);
     }
 }
